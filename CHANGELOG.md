@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.6
+
+- A room's, device's or floor's button is solid only when everything below it has that level;
+  otherwise it's dashed, marked *some*. Entities are always solid.
+- **Same as room** and **Same as device** are gone from the menus, along with the *room* and
+  *device* tags and the exception counts: picking a level sets everything below it.
+- Changing a room, device or floor whose insides differ lists what will change and asks first.
+  It no longer changes the room's **New devices** setting.
+- New **New devices** button next to **All rooms**, setting it for every room at once.
+- The Roles list no longer counts device exceptions.
+- Floor headings fit on phones; new Roles and role editor screenshots.
+
 ## 0.11.5
 
 - Rooms and devices show what's inside them: when their devices or entities differ, the button

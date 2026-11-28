@@ -13,7 +13,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.11.5-18BCF2?style=for-the-badge" alt="Version 0.11.5">
+  <img src="https://img.shields.io/badge/version-0.11.6-18BCF2?style=for-the-badge" alt="Version 0.11.6">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
   <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -25,7 +25,7 @@
 
 <p align="center">
   <img src="docs/images/users.jpg" alt="Users tab: access ending soon with +1 day and +1 week, then each person with their login, access dates and role" width="49%">
-  <img src="docs/images/role-devices.jpg" alt="Role editor: the living room hidden except its TV, which reads Control for some of it because its remote is hidden" width="49%">
+  <img src="docs/images/role-devices.jpg" alt="Role editor: the living room reads Control for some of it, because only its TV is usable and the TV remote is hidden" width="49%">
 </p>
 
 <sub>Screenshots use made-up sample data and HA's dark theme; the panel follows whatever theme you use.</sub>
@@ -169,16 +169,15 @@ changes. **Save** in the top bar saves all of them.
 
 - **Rooms and devices** (Rooms): each room is a card with its HA icon and one level button: grey **Hidden**, blue **See**
   or green **Control**. Tap a room to open its devices, and a device to open its entities, each
-  with its own button. The most specific setting wins: a device's level beats its room's, an
-  entity's beats its device's. A row that follows its room shows the room's level dashed, marked
-  *room*; picking a different level makes an exception, and **Same as room** in the menu removes
-  it. A room or device whose insides differ shows the highest level inside, dashed, marked *some*:
-  a hidden room with a usable TV reads *Control · some*. Changing a room's or device's level sets
-  everything in it, and asks first when that replaces exceptions. **New devices**, inside each
-  room, is what devices added to that room later get; changing it leaves the ones already there
-  as they are. Floors are headings with an **All** button, and **All rooms** sits next to one
-  search box for rooms, devices and entities. Things in no room are listed under *Elsewhere* and
-  stay hidden unless given a level.
+  with its own button. A button sums up everything below it: it's solid only when all of it has
+  that level; otherwise it shows the highest level below, dashed and marked *some* (a hidden room
+  with a usable TV reads *Control · some*). Entities are the bottom, so theirs are always solid.
+  Picking a level for a room, device or floor sets everything below it; when what's below
+  differs, it lists what will change and asks first. **New devices**, inside each room, is what
+  devices added to that room later get, and **New devices** next to **All rooms** sets it for
+  every room; changing it leaves the devices already there as they are. Floors are headings
+  with an **All** button, and **All rooms** sits next to one search box for rooms, devices and
+  entities. Things in no room are listed under *Elsewhere* and are hidden until given a level.
 - **Default access duration** (Settings): how long new members may sign in; picking the role for a user
   fills in their *Until*.
 - **Local network only** (Settings): every member can only sign in from home. HA keeps this per
