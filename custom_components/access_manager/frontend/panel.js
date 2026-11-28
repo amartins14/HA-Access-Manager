@@ -394,7 +394,7 @@ label.grow{cursor:pointer}
 .lvl.follows{background:none;border:1px dashed currentColor;font-weight:400}
 .lvl:disabled{opacity:.5;cursor:default}
 .lvl:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
-@media (max-width:600px){.vroom{margin:0 8px 8px}.lvl small{display:none}.nest .vrow{padding-left:16px}}
+@media (max-width:600px){.vroom{margin:0 8px 8px}.lvl small:not(.some){display:none}.nest .vrow{padding-left:16px}.vrow .grow{min-width:0;overflow-wrap:anywhere}.lvl{gap:4px}}
 .tabs{overflow-x:auto;scrollbar-width:none}
 .tabs::-webkit-scrollbar{display:none}
 .tabs button{white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:6px}
@@ -571,7 +571,8 @@ class AccessManagerPanel extends HTMLElement {
 
   // One button for a room's, device's or entity's level: coloured by level, opening a menu.
   // A row that follows its room (or device) shows that level dashed, with "room"/"device".
-  levelButton(value, {own = true, inherited, from = 'room', label, onPick, prefix, mixed = false} = {}) {
+  // A room or device whose insides differ shows the highest level inside, dashed, with "some".
+  levelButton(value, {own = true, inherited, from = 'room', label, onPick, prefix, mixed = false, some = false} = {}) {
     const names = {none: 'Hidden', read: 'See', control: 'Control'};
     const icons = {none: ICONS.eyeOff, read: ICONS.eye, control: ICONS.control};
     const text = mixed ? 'Mixed' : names[value];
@@ -581,13 +582,13 @@ class AccessManagerPanel extends HTMLElement {
       {value: 'read', label: 'See', sub: 'Shown, but can’t be operated'},
       {value: 'control', label: 'Control', sub: 'Shown and usable'},
     ];
-    const current = !own ? 'inherit' : mixed ? null : value;
-    const described = `${label}: ${text}${own ? '' : ` (same as ${from})`}`;
-    return el('button', {type: 'button', class: `lvl lvl-${mixed ? 'mixed' : value}${own ? '' : ' follows'}`, 'aria-haspopup': 'listbox',
+    const current = some || mixed ? null : !own ? 'inherit' : value;
+    const described = `${label}: ${text}${some ? ' for some of it' : own ? '' : ` (same as ${from})`}`;
+    return el('button', {type: 'button', class: `lvl lvl-${mixed ? 'mixed' : value}${own && !some ? '' : ' follows'}`, 'aria-haspopup': 'listbox',
       'aria-label': described, title: described, disabled: this.editing && !this.editing.editable,
       onclick: event => { event.stopPropagation(); this.openMenu(event.currentTarget, options, current, onPick, label); }},
       mixed ? null : svg(icons[value]), prefix ? el('span', {class: 'pre'}, prefix) : null, el('span', {}, text),
-      own ? null : el('small', {}, from), svg(ICONS.down, 'caret'));
+      some ? el('small', {class: 'some'}, 'some') : own ? null : el('small', {}, from), svg(ICONS.down, 'caret'));
   }
 
   // A themed date-and-time picker for a local "YYYY-MM-DDTHH:MM" value ('' = empty).
@@ -781,10 +782,25 @@ class AccessManagerPanel extends HTMLElement {
     return this.data.users.filter(user => !user.admin && user.role === roleId);
   }
 
+  // The rooms in which a role sees anything, counting a Hidden room with a visible device in it.
+  visibleRooms(role) {
+    const devices = this.data.devices || [], entities = this.data.entities || [];
+    const own = (map, id) => (map || {})[id];
+    return this.data.areas.filter(area => {
+      const room = role.areas[area.id] || 'none';
+      const levels = [...devices.filter(d => d.area_id === area.id).flatMap(d => {
+        const device = own(role.devices, d.id) || room;
+        const members = entities.filter(e => e.device_id === d.id);
+        return members.length ? members.map(e => own(role.entities, e.entity_id) || device) : [device];
+      }), ...entities.filter(e => !e.device_id && e.area_id === area.id).map(e => own(role.entities, e.entity_id) || room)];
+      return (levels.length ? levels : [room]).some(level => level !== 'none');
+    }).map(area => area.id);
+  }
+
   // Short facts about a role, for the Users and Roles lists.
   summary(role, short = false) {
     const areaNames = Object.fromEntries(this.data.areas.map(area => [area.id, area.name]));
-    const rooms = Object.keys(role.areas).filter(id => role.areas[id] !== 'none');
+    const rooms = this.visibleRooms(role);
     const extra = Object.keys(role.entities || {}).length + Object.keys(role.devices || {}).length;
     // Count only sidebar pages; a saved list can also hold HA's internal routes.
     const pages = role.pages ? this.data.pages.filter(page => role.pages.includes(page.url_path)).length : this.data.pages.length;
@@ -844,7 +860,7 @@ class AccessManagerPanel extends HTMLElement {
   roleTabs() {
     const draft = this.editing;
     const now = this.roleParts(draft), was = draft.savedParts || {};
-    const shown = this.data.areas.filter(area => (draft.areas[area.id] || 'none') !== 'none').length;
+    const shown = this.visibleRooms(draft).length;
     const pages = this.data.pages.filter(page => this.pageOn(draft, page.url_path)).length;
     const features = FLAGS.filter(flag => draft[flag]).length;
     return [
@@ -1365,7 +1381,6 @@ class AccessManagerPanel extends HTMLElement {
   renderEditor() {
     const draft = this.editing;
     const refresh = () => this.render();
-    const set = (key, id, level) => { draft[key][id] = level; refresh(); };
     const query = draft.deviceQuery.trim().toLowerCase();
     const devices = this.data.devices || [];
     const deviceById = Object.fromEntries(devices.map(d => [d.id, d]));
@@ -1376,6 +1391,60 @@ class AccessManagerPanel extends HTMLElement {
     const roomLevel = areaId => (areaId && draft.areas[areaId]) || 'none';
     const deviceInherits = d => roomLevel(d.area_id);
     const entityInherits = e => (e.device_id && draft.devices[e.device_id]) || roomLevel(e.area_id);
+    // What a room or device adds up to: one level when everything inside agrees, else the
+    // highest one inside, marked "some" (so a hidden room with a usable TV reads "Control · some").
+    const RANK = {none: 0, read: 1, control: 2};
+    const NAMES = {none: 'Hidden', read: 'See', control: 'Control'};
+    const summary = (levels, fallback) => {
+      const kinds = [...new Set(levels)];
+      if (kinds.length <= 1) return {value: kinds[0] || fallback, some: false};
+      return {value: kinds.reduce((a, b) => (RANK[b] > RANK[a] ? b : a)), some: true};
+    };
+    const entityLevel = e => draft.entities[e.entity_id] || entityInherits(e);
+    const deviceLevel = d => draft.devices[d.id] || deviceInherits(d);
+    const deviceSummary = d => {
+      const members = entitiesOf(d.id);
+      return summary(members.length ? members.map(entityLevel) : [deviceLevel(d)], deviceLevel(d));
+    };
+    const roomSummary = areaId => summary([
+      ...devicesIn(areaId).flatMap(d => (entitiesOf(d.id).length ? entitiesOf(d.id).map(entityLevel) : [deviceLevel(d)])),
+      ...looseIn(areaId).map(entityLevel)], roomLevel(areaId));
+    // The own settings inside a device or rooms, which changing that device or room replaces.
+    const innerOf = d => entitiesOf(d.id).filter(e => e.entity_id in draft.entities)
+      .map(e => ({key: 'entities', id: e.entity_id, text: `${d.name} › ${e.name}: ${NAMES[draft.entities[e.entity_id]]}`}));
+    const insideOf = areaIds => areaIds.flatMap(areaId => [
+      ...devicesIn(areaId).flatMap(d => [
+        ...(d.id in draft.devices ? [{key: 'devices', id: d.id, text: `${d.name}: ${NAMES[draft.devices[d.id]]}`}] : []),
+        ...innerOf(d)]),
+      ...looseIn(areaId).filter(e => e.entity_id in draft.entities)
+        .map(e => ({key: 'entities', id: e.entity_id, text: `${e.name}: ${NAMES[draft.entities[e.entity_id]]}`}))]);
+    // Setting a room or device sets everything in it; when that wipes exceptions, ask first.
+    const cascade = async (inner, title, apply) => {
+      if (inner.length) {
+        const shown = inner.slice(0, 6).map(item => item.text);
+        if (inner.length > 6) shown.push(`and ${inner.length - 6} more`);
+        if (!await this.ask({title, text: `This replaces ${plural(inner.length, 'exception')}:`, items: shown, confirm: 'Set all'})) return;
+      }
+      inner.forEach(item => { delete draft[item.key][item.id]; });
+      apply();
+      refresh();
+    };
+    // The room's own level is what new devices get. Changing it keeps every device already
+    // there as it is, so it only decides for devices added later.
+    const setNewDevices = (areaId, level) => {
+      const old = roomLevel(areaId);
+      if (level === old) return;
+      devicesIn(areaId).forEach(d => {
+        if (!(d.id in draft.devices)) draft.devices[d.id] = old;
+        else if (draft.devices[d.id] === level) delete draft.devices[d.id];
+      });
+      looseIn(areaId).forEach(e => {
+        if (!(e.entity_id in draft.entities)) draft.entities[e.entity_id] = old;
+        else if (draft.entities[e.entity_id] === level) delete draft.entities[e.entity_id];
+      });
+      draft.areas[areaId] = level;
+      refresh();
+    };
     // Picking the level a row would inherit anyway removes its own setting, so it keeps following.
     const choose = (key, id, level, inherited) => {
       if (level === inherited) delete draft[key][id]; else draft[key][id] = level;
@@ -1405,11 +1474,14 @@ class AccessManagerPanel extends HTMLElement {
       const inner = ownCount(members.map(e => e.entity_id in draft.entities));
       const meta = [path, many ? plural(members.length, 'entity', 'entities') : null,
         inner ? plural(inner, 'exception') : null].filter(Boolean).join(' · ');
+      const sum = deviceSummary(d);
+      const pick = level => cascade(innerOf(d), `Set all of ${d.name} to ${NAMES[level === 'inherit' ? inherited : level]}?`, () => {
+        if (level === 'inherit' || level === inherited) delete draft.devices[d.id]; else draft.devices[d.id] = level;
+      });
       return el('div', {class: 'vitem'},
         el('div', many ? opener(open, () => toggle(draft.openDevices, d.id)) : {class: 'vrow'},
           el('div', {class: 'grow'}, el('div', {class: 'vname'}, d.name), meta ? el('div', {class: 'sub'}, meta) : null),
-          this.levelButton(own ? draft.devices[d.id] : inherited, {own, inherited, from: 'room', label: `Access to ${d.name}`,
-            onPick: level => choose('devices', d.id, level === 'inherit' ? inherited : level, inherited)}),
+          this.levelButton(sum.value, {own: own || sum.some, inherited, from: 'room', some: sum.some, label: `Access to ${d.name}`, onPick: pick}),
           many ? chevron(open) : el('span', {class: 'chev-space'})),
         open ? el('div', {class: 'nest'}, members.map(e => entityRow(e))) : null);
     };
@@ -1423,9 +1495,13 @@ class AccessManagerPanel extends HTMLElement {
       const device = item.entity?.device_id && deviceById[item.entity.device_id];
       return [areaId ? areaName[areaId] : 'No room', device ? device.name : null].filter(Boolean).join(' › ');
     };
-    const levelOf = areas => areas.length && areas.every(a => (draft.areas[a.id] || 'none') === (draft.areas[areas[0].id] || 'none'))
-      ? draft.areas[areas[0].id] || 'none' : null;
-    const setAll = areas => level => { areas.forEach(a => { draft.areas[a.id] = level; }); refresh(); };
+    // A floor (or the whole home) is one level only when every room in it adds up to the same.
+    const levelOf = areas => {
+      const sums = areas.map(a => roomSummary(a.id));
+      return sums.length && sums.every(s => !s.some && s.value === sums[0].value) ? sums[0].value : null;
+    };
+    const setAll = (areas, where) => level => cascade(insideOf(areas.map(a => a.id)),
+      `Set everything ${where} to ${NAMES[level]}?`, () => areas.forEach(a => { draft.areas[a.id] = level; }));
     const allLevel = levelOf(this.data.areas);
     const floors = this.data.floors || [];
     const floorName = Object.fromEntries(floors.map(floor => [floor.id, floor.name]));
@@ -1437,8 +1513,8 @@ class AccessManagerPanel extends HTMLElement {
       : [[null, shownAreas]];
     const floorHead = (title, areas, icon) => el('div', {class: 'vfloor'}, icon ? this.haIcon(icon) : null, el('span', {class: 'grow'}, title),
       areas.length > 1 ? this.levelButton(levelOf(areas) || 'none', {mixed: levelOf(areas) === null, prefix: 'All:',
-        label: `Access to all rooms on ${title}`, onPick: setAll(areas)}) : null);
-    const roomCard = (key, title, items, own, level, icon) => {
+        label: `Access to all rooms on ${title}`, onPick: setAll(areas, `on ${title}`)}) : null);
+    const roomCard = (key, title, items, own, level, icon, head = null) => {
       const open = draft.openRooms.has(key);
       const meta = [items.length ? plural(items.length, 'device') : 'Nothing in it', own ? plural(own, 'exception') : null]
         .filter(Boolean).join(' · ');
@@ -1447,16 +1523,24 @@ class AccessManagerPanel extends HTMLElement {
           el('div', {class: 'vicon'}, this.haIcon(icon)),
           el('div', {class: 'grow'}, el('div', {class: 'vname'}, title), el('div', {class: 'sub'}, meta)),
           level, items.length ? chevron(open) : el('span', {class: 'chev-space'})),
-        open ? el('div', {class: 'nest'}, items) : null);
+        open ? el('div', {class: 'nest'}, head, items) : null);
     };
     const roomRow = area => {
       const inRoom = devicesIn(area.id), loose = looseIn(area.id);
       const own = ownCount([...inRoom.map(d => d.id in draft.devices), ...loose.map(e => e.entity_id in draft.entities),
         ...inRoom.flatMap(d => entitiesOf(d.id).map(e => e.entity_id in draft.entities))]);
+      const newDevices = el('div', {class: 'vrow'},
+        el('div', {class: 'grow'}, el('div', {class: 'vname'}, 'New devices'),
+          el('div', {class: 'sub'}, `What devices added to ${area.name} later get`)),
+        this.levelButton(roomLevel(area.id), {label: `New devices in ${area.name}`, onPick: level => setNewDevices(area.id, level)}),
+        el('span', {class: 'chev-space'}));
       const items = draft.openRooms.has(area.id) ? [...inRoom.map(d => deviceRow(d)), ...loose.map(e => entityRow(e))]
         : Array(inRoom.length + loose.length).fill(null);
-      return roomCard(area.id, area.name, items, own, this.levelButton(draft.areas[area.id] || 'none',
-        {label: `Access to ${area.name}`, onPick: level => set('areas', area.id, level)}), area.icon);
+      const sum = roomSummary(area.id);
+      const pick = level => cascade(insideOf([area.id]), `Set everything in ${area.name} to ${NAMES[level]}?`,
+        () => { draft.areas[area.id] = level; });
+      return roomCard(area.id, area.name, items, own, this.levelButton(sum.value,
+        {some: sum.some, label: `Access to ${area.name}`, onPick: pick}), area.icon, newDevices);
     };
     const noRoomItems = [...devicesIn(null), ...looseIn(null)];
     const noRoomOwn = ownCount([...devicesIn(null).map(d => d.id in draft.devices), ...looseIn(null).map(e => e.entity_id in draft.entities)]);
@@ -1549,7 +1633,7 @@ class AccessManagerPanel extends HTMLElement {
       this.cardHead('Rooms and devices', 'Tap a room to give a device or entity its own level'),
       el('div', {class: 'vtools'}, search,
         this.data.areas.length > 1 ? this.levelButton(allLevel || 'none', {mixed: allLevel === null, prefix: 'All rooms:',
-          label: 'Access to all rooms', onPick: setAll(this.data.areas)}) : null),
+          label: 'Access to all rooms', onPick: setAll(this.data.areas, 'in every room')}) : null),
       el('div', {class: 'vlist'},
         groups.map(([floor, areas, icon]) => [floor ? floorHead(floor, areas, icon) : null, areas.map(roomRow)]),
         !this.data.areas.length ? el('div', {class: 'empty'}, 'No rooms defined in Home Assistant.') : null,

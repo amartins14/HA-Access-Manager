@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.11.5
+
+- Rooms and devices show what's inside them: when their devices or entities differ, the button
+  shows the highest level inside, dashed and marked *some* (a hidden room with a usable TV reads
+  *Control · some*).
+- Changing a room's, device's or floor's level sets everything in it. When that replaces
+  exceptions, it lists them and asks first.
+- New **New devices** setting in each room: what devices added to the room later get. Changing it
+  leaves the devices already there as they are.
+- The Rooms tab count and the Roles list include a Hidden room when something in it is visible.
+- Room rows fit on phones when a device's button is wide.
+- New role editor screenshot.
+
 ## 0.11.4
 
 - The Users list fits on phones: each person stays on one row, and *Access ending soon* keeps

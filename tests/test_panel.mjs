@@ -10,7 +10,7 @@ const source = readFileSync(fileURLToPath(new URL('../custom_components/access_m
 class FakeNode {
   constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.attrs = {}; this.style = {}; }
   setAttribute(key, value) { this.attrs[key] = value; }
-  addEventListener() {}
+  addEventListener(type, fn) { (this.on ||= {})[type] = fn; }
   append(...children) {
     // The real DOM turns an array into "[object HTMLDivElement],…" text: never pass one.
     assert.ok(children.every(child => !Array.isArray(child)), 'append got a nested list');
@@ -294,6 +294,54 @@ assert.equal(panel.dirty(), false);
 // Picking the inherited level removes the device's own setting; picking another sets it.
 const doorLevel = levels.find(n => n.attrs['aria-label'] === 'Access to Front door: Hidden');
 assert.equal(doorLevel.attrs.class, 'lvl lvl-none', 'the door has its own level');
+// A room adds up what's inside: Sala is Control for the lamp, Hidden for the door, so "Control · some".
+const salaLevel = levels.find(n => n.attrs['aria-label'] === 'Access to Sala: Control for some of it');
+assert.ok(salaLevel, 'a room with different levels inside shows the highest, for some of it');
+assert.equal(salaLevel.attrs.class, 'lvl lvl-control follows');
+assert.ok(texts(salaLevel).includes('some'));
+assert.ok(levels.find(n => n.attrs['aria-label'] === 'New devices in Sala: Control'), 'the open room shows what new devices get');
+// Picks a level from a level button's menu, as the menu does, and lets any confirmation settle.
+const pickLevel = async (button, level, confirm) => {
+  button.on.click({stopPropagation() {}, currentTarget: button});
+  const menu = panel.overlay; panel.overlay = null; menu.onPick(level);
+  await new Promise(resolve => setTimeout(resolve));
+  const asked = panel.overlay?.kind === 'dialog' ? panel.overlay : null;
+  if (asked) panel.dismiss(confirm);
+  await new Promise(resolve => setTimeout(resolve));
+  return asked;
+};
+// New devices: changing it keeps every device already there as it is.
+await pickLevel(levels.find(n => n.attrs['aria-label'] === 'New devices in Sala: Control'), 'read');
+assert.equal(d.areas.sala, 'read');
+assert.deepEqual(d.devices, {lamp: 'control', door: 'none'}, 'the lamp is pinned at Control, the door keeps Hidden');
+await pickLevel(tags(panel.shadowRoot).find(n => n.attrs?.['aria-label'] === 'New devices in Sala: See'), 'control');
+assert.deepEqual(d.devices, {door: 'none'}, 'back to Control: the lamp follows the room again');
+// Setting the room sets everything in it, after asking, since that replaces the door's Hidden.
+let asked = await pickLevel(tags(panel.shadowRoot).find(n => n.attrs?.['aria-label'] === 'Access to Sala: Control for some of it'), 'read', false);
+assert.equal(asked.title, 'Set everything in Sala to See?');
+assert.deepEqual(asked.items, ['Front door: Hidden']);
+assert.equal(d.areas.sala, 'control', 'cancel changes nothing');
+assert.deepEqual(d.devices, {door: 'none'});
+asked = await pickLevel(tags(panel.shadowRoot).find(n => n.attrs?.['aria-label'] === 'Access to Sala: Control for some of it'), 'read', true);
+assert.equal(d.areas.sala, 'read');
+assert.deepEqual(d.devices, {}, 'confirmed: the exception is gone');
+asked = await pickLevel(tags(panel.shadowRoot).find(n => n.attrs?.['aria-label'] === 'Access to Sala: See'), 'control');
+assert.equal(asked, null, 'nothing to replace: no question');
+assert.equal(d.areas.sala, 'control');
+// A device does the same for its entities.
+d.entities['sensor.door_battery'] = 'none';
+panel.render();
+asked = await pickLevel(tags(panel.shadowRoot).find(n => n.attrs?.['aria-label'] === 'Access to Front door: Control for some of it'), 'none', true);
+assert.deepEqual(asked.items, ['Front door › Door battery: Hidden']);
+assert.deepEqual(d.entities, {});
+assert.deepEqual(d.devices, {door: 'none'});
+assert.equal(panel.dirty(), false, 'back where it started');
+// The Rooms tab counts a Hidden room when something in it is visible.
+d.areas.sala = 'none'; d.devices = {lamp: 'control'};
+assert.equal(panel.roleTabs()[0][2], '1/1');
+d.devices = {};
+assert.equal(panel.roleTabs()[0][2], '0/1');
+d.areas.sala = 'control'; d.devices = {door: 'none'};
 // Level buttons: coloured by level, dashed when following, "Mixed" for a floor with different rooms.
 assert.equal(panel.levelButton('read', {own: false, inherited: 'read', label: 'X'}).attrs.class, 'lvl lvl-read follows');
 assert.equal(panel.levelButton('control', {label: 'X'}).attrs.class, 'lvl lvl-control');
