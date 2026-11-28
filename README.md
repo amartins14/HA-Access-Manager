@@ -11,14 +11,15 @@
 </p>
 
 <p align="center">
-  <a href="https://hacs.xyz/docs/faq/custom_repositories"><img src="https://img.shields.io/badge/HACS-Custom-41BDF5?style=for-the-badge&logo=homeassistantcommunitystore&logoColor=white" alt="HACS custom repository"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
   <img src="https://img.shields.io/badge/version-0.11.4-18BCF2?style=for-the-badge" alt="Version 0.11.4">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
+  <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
 
 <p align="center">
-  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=amartins14&repository=HA-Access-Manager&category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open this repository in HACS"></a>
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=amartins14&repository=HA-Access-Manager&category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open this repository in the Home Assistant Marketplace"></a>
   <a href="https://my.home-assistant.io/redirect/config_flow_start/?domain=access_manager"><img src="https://my.home-assistant.io/badges/config_flow_start.svg" alt="Add the Access Manager integration"></a>
 </p>
 
@@ -35,7 +36,7 @@
 
 - [Why](#why) · [Features](#features) · [Install](#install) · [Using it](#using-it)
 - [How access is decided](#how-access-is-decided) · [Home Assistant versions](#home-assistant-versions)
-- [Limits](#limits) · [Lifecycle](#lifecycle) · [Files and data](#files-and-data) · [Development](#development)
+- [Limits](#limits) · [Lifecycle](#lifecycle) · [Files and data](#files-and-data) · [Development](#development) · [Support](#support)
 
 ## Why
 
@@ -82,13 +83,19 @@ lacks (room and device names, pages, Activity, popups, Assist, search, notificat
 
 ## Install
 
-**HACS** (recommended)
+**Marketplace** (recommended)
 
-1. Use the **Open this repository in HACS** button above, or in HACS add
-   `https://github.com/amartins14/HA-Access-Manager` as a custom repository of type *Integration*.
-2. Install **Access Manager** and restart Home Assistant.
+Home Assistant 2026.11 and newer have a built-in **Marketplace** for community integrations.
+
+1. Use the **Open this repository** button above, or in the Marketplace open ⋮ →
+   **Custom repositories** and add `https://github.com/amartins14/HA-Access-Manager` as type
+   *Integration*.
+2. Open **Access Manager**, select **Download**, and restart Home Assistant.
 3. Use the **Add integration** button above, or go to Settings → Devices & services →
    Add integration → **Access Manager**.
+
+New releases then appear under Settings → Updates. On Home Assistant 2026.10, which has no
+Marketplace, the same steps work in [HACS](https://hacs.xyz); the button above opens HACS there.
 
 **Manual**
 
@@ -286,9 +293,15 @@ off. If HA's auth storage itself changed, setup stops instead, and existing role
   unfiltered, and HA releases newer than the tested ones get a warning: a new HA release can change
   behaviour before Access is updated.
 - *Local network only* (HA's own setting, and Access's role setting) depends on HA seeing each
-  visitor's real address. Behind a reverse proxy or tunnel, set HA's `http:` `use_x_forwarded_for`
-  and `trusted_proxies`, and make the proxy send `X-Forwarded-For`; otherwise every remote visitor
-  looks local and can sign in.
+  visitor's real address. Behind a reverse proxy or tunnel, make the proxy send `X-Forwarded-For`
+  and tell HA to trust only that proxy; otherwise every remote visitor looks local and can sign in:
+
+  ```yaml
+  http:
+    use_x_forwarded_for: true
+    trusted_proxies:
+      - 172.30.33.2   # your proxy's address: trust only the proxy, not a whole network
+  ```
 - HA doesn't record refused attempts, so there's no log of what a guest *tried* to do; Activity
   and History show what users actually did.
 
@@ -299,8 +312,9 @@ off. If HA's auth storage itself changed, setup stops instead, and existing role
 - **Disable:** disable the integration entry. The panel disappears and existing roles **stay
   enforced**, so disabling never unlocks a guest. The extra filtering (names, pages, Activity,
   popups, notifications) goes back to HA's defaults until it's enabled again.
-- **Upgrade or roll back:** update in HACS, or rerun `install.sh` with the new or previous
-  package; it keeps the replaced files.
+- **Upgrade or roll back:** update from Settings → Updates (Marketplace, or HACS on 2026.10), pick
+  another version in the Marketplace, or rerun `install.sh` with the new or previous package; it
+  keeps the replaced files.
 - **Uninstall:** first move users back to *HA Default* and delete their roles, then remove the
   integration. Roles left in place keep restricting their users afterwards.
 
@@ -345,6 +359,13 @@ rooms are unreadable, a hidden device inside a controlled room stays hidden, new
 devices follow their room after a rebuild, old roles convert with identical access, users and
 access windows work, and data survives save and reload. Changes in each release are listed in
 [CHANGELOG.md](CHANGELOG.md).
+
+## Support
+
+Access Manager is free and open source. If it's useful to you, you can buy me a coffee on
+[Ko-fi](https://ko-fi.com/amdeploy). Bugs and ideas go in
+[issues](https://github.com/amartins14/HA-Access-Manager/issues); security problems through
+[SECURITY.md](SECURITY.md).
 
 ## License
 
