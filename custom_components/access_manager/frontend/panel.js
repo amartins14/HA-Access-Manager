@@ -417,6 +417,7 @@ label.grow{cursor:pointer}
 .qrhost{text-align:center;color:var(--secondary-text-color);font-size:12px;overflow-wrap:anywhere}
 .roleline .off{color:var(--warning-color,#ffa600)}
 .row.nowrap{flex-wrap:nowrap}
+.chipline{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .row.nowrap .grow{min-width:0}
 /* HA's own icons for rooms, floors and pages, in a soft circle like HA's area and dashboard lists. */
 .vicon{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--secondary-background-color);color:var(--secondary-text-color);--mdc-icon-size:20px}
@@ -487,6 +488,9 @@ input[type=number]{width:96px}
   .level .grow{flex-basis:100%}
   .bar .btn.primary{padding:8px 14px}
   .person select,.person>div>.dd{margin-left:52px}
+  .row.person{flex-wrap:nowrap}
+  .row.person .grow{min-width:0}
+  .row.person>.chev{display:none}
 }
 `;
 
@@ -940,13 +944,13 @@ class AccessManagerPanel extends HTMLElement {
   // Under a name: login and local-only as text, and at most one chip for when they can sign in.
   userChips(user) {
     const line = [user.username || 'No login', user.local_only ? 'Local network only' : null].filter(Boolean).join(' · ');
-    const temp = user.temporary_password ? el('span', {class: 'chip off', style: 'margin-left:8px'}, 'Temporary password') : null;
+    const temp = user.temporary_password ? el('span', {class: 'chip off'}, 'Temporary password') : null;
     const chip = user.status === 'disabled' ? {text: 'Can’t sign in', bad: true}
       : user.status === 'expired' ? {text: `Ended ${when(user.ends_at)}`, bad: true}
       : user.status === 'scheduled' ? {text: `From ${when(user.starts_at)}`}
       : user.ends_at ? {text: `Until ${when(user.ends_at)}`, on: true} : null;
-    return el('div', {class: 'sub'}, line,
-      chip ? el('span', {class: `chip${chip.bad ? ' bad' : ''}${chip.on ? ' on' : ''}`, style: 'margin-left:8px'}, chip.text) : null, temp);
+    return el('div', {class: 'sub chipline'}, el('span', {}, line),
+      chip ? el('span', {class: `chip${chip.bad ? ' bad' : ''}${chip.on ? ' on' : ''}`}, chip.text) : null, temp);
   }
 
   editUser(user) {
@@ -1719,7 +1723,7 @@ class AccessManagerPanel extends HTMLElement {
     if (!people.length) return null;
     return el('section', {class: 'card'},
       this.cardHead('Access ending soon', 'Within a day; they’re signed out everywhere when it ends'),
-      people.map(user => el('div', {class: 'row'},
+      people.map(user => el('div', {class: 'row nowrap'},
         this.avatar(user),
         el('div', {class: 'grow'}, el('div', {class: 'title'}, user.name), el('div', {class: 'sub'}, `Until ${when(user.ends_at)}`)),
         [[24, '+1 day'], [168, '+1 week']].map(([hours, text]) => el('button', {class: 'btn text', disabled: this.busy,

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.4
+
+- The Users list fits on phones: each person stays on one row, and *Access ending soon* keeps
+  +1 day and +1 week beside the name.
+- New screenshots of the current panel, including limits, preview, the sign-in QR and History.
+
 ## 0.11.3
 
 - Restricted users can no longer list Home Assistant's event types through `GET /api/events`.

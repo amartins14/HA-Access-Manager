@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://hacs.xyz/docs/faq/custom_repositories"><img src="https://img.shields.io/badge/HACS-Custom-41BDF5?style=for-the-badge&logo=homeassistantcommunitystore&logoColor=white" alt="HACS custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.11.3-18BCF2?style=for-the-badge" alt="Version 0.11.3">
+  <img src="https://img.shields.io/badge/version-0.11.4-18BCF2?style=for-the-badge" alt="Version 0.11.4">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
 </p>
 
@@ -23,8 +23,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/users.jpg" alt="Users tab: each person with their role, login and access dates" width="49%">
-  <img src="docs/images/role-devices.jpg" alt="Role editor: a room set to Control with a door sensor hidden and a TV sensor set to See" width="49%">
+  <img src="docs/images/users.jpg" alt="Users tab: access ending soon with +1 day and +1 week, then each person with their login, access dates and role" width="49%">
+  <img src="docs/images/role-devices.jpg" alt="Role editor: the living room set to Control, its door sensor hidden and the TV power sensor set to See" width="49%">
 </p>
 
 <sub>Screenshots use made-up sample data and HA's dark theme; the panel follows whatever theme you use.</sub>
@@ -66,8 +66,18 @@ lacks (room and device names, pages, Activity, popups, Assist, search, notificat
 | 🔎 **Version aware** | Warns in the panel and in Repairs when HA is newer than tested or something it filters has moved. |
 
 <p align="center">
-  <img src="docs/images/roles.jpg" alt="Roles tab: HA Default, Guest, Kids and Cleaner with what each allows" width="49%">
-  <img src="docs/images/user-editor.jpg" alt="User editor: login, password and the dates the user can sign in" width="49%">
+  <img src="docs/images/roles.jpg" alt="Roles tab: the role new users get, then HA Default, Cleaner, Guest and Kids with what each allows" width="49%">
+  <img src="docs/images/user-editor.jpg" alt="User editor, Access tab: role, administrator, local network only and the dates the user can sign in" width="49%">
+</p>
+
+<p align="center">
+  <img src="docs/images/role-limits.jpg" alt="Role limits: thermostats between 19 and 23 degrees, lights up to 80%, volume up to 40%" width="49%">
+  <img src="docs/images/role-preview.jpg" alt="Role preview: the pages, features, limits and devices members get" width="49%">
+</p>
+
+<p align="center">
+  <img src="docs/images/sign-in-qr.jpg" alt="Sign-in QR: a one-time code that expires in 30 seconds" width="49%">
+  <img src="docs/images/history.jpg" alt="History tab: who changed which user or role, and what Access did on its own" width="49%">
 </p>
 
 ## Install
