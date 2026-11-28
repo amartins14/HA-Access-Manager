@@ -1,0 +1,67 @@
+# Changelog
+
+## 0.11.3
+
+- Restricted users can no longer list Home Assistant's event types through `GET /api/events`.
+- First public release: MIT license, security policy, releases built by CI, HACS and hassfest
+  validation, tests against Home Assistant 2026.10 and 2026.11.
+- `tools/install.sh` keeps its backups in `/config/access_manager_install/backups` (set
+  `ACCESS_MANAGER_HOME` to change it).
+
+## 0.11.2
+
+- Restricted users are refused `render_template`, `subscribe_condition`, `extract_from_target` and the
+  `get_*_for_target` lookups. Home Assistant lets any user call these, and they read every entity's
+  state or list a room's devices, so a guest could read hidden devices and who is home.
+
+## 0.11.1
+
+- Sign-in codes work behind reverse proxies and tunnels (the client id is checked against the
+  browser's `Origin`).
+
+## 0.11.0
+
+- **Action limits** per role: a thermostat range, a maximum light brightness and a maximum volume.
+- **Preview** tab in the role editor: what members get, worked out by the server as saving would.
+- New roles start with nothing selected.
+- **Access ending soon** on the Users tab, with +1 day and +1 week.
+- **History** tab: who changed which user or role, and what Access did on its own.
+- **Sign-in QR**: a one-time, 30-second code that signs a guest's phone browser in.
+
+## 0.10.2
+
+- Roles are changed only in the user editor; the Users list just names them.
+
+## 0.10.1
+
+- First sign-in asks only for the new password, with minimum rules (8+ characters, not only
+  spaces, not the username, not the temporary password).
+
+## 0.10.0
+
+- Temporary passwords are shown once and never stored readable; users can be asked to choose their
+  own at first sign-in; alerts and a Repairs entry list who still has a temporary password.
+
+## 0.9.x
+
+- 0.9.0: per-device and per-entity Hidden/See/Control inside rooms; roles written to HA as
+  explicit entity lists that follow device changes.
+- 0.9.1–0.9.4: integration icon, calmer editors in tabs, HA icons for rooms, floors and pages.
+- 0.9.5: roles can require *Local network only*.
+- 0.9.6: deleting a user can also delete their person.
+- 0.9.7: default role for new users.
+
+## 0.8.x
+
+- Themed menus, date picker and dialogs; confirmations for risky changes; user pictures; a role
+  editor that scales to many rooms; Duplicate role. HA's own level shown read-only as HA Default.
+
+## 0.7.0
+
+- User management (create, edit, enable, delete), access windows, a default access duration per
+  role, and a Home Assistant version check.
+
+## 0.2.0 – 0.6.1
+
+- Hidden rooms, devices and entities; per-role pages, Activity and notifications; device popup
+  history and activity; dashboard menu features; the Access panel.

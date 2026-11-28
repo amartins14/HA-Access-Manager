@@ -1,0 +1,341 @@
+<p align="center">
+  <img src="docs/images/logo.svg" alt="" width="120" height="120">
+</p>
+
+<h1 align="center">Access Manager</h1>
+
+<p align="center">
+  <b>Per-user rooms, devices and pages for Home Assistant.</b><br>
+  Give guests, kids or a cleaner exactly what they need, from an <b>Access</b> panel in the sidebar,<br>
+  while everyone keeps using the normal Home Assistant app.
+</p>
+
+<p align="center">
+  <a href="https://hacs.xyz/docs/faq/custom_repositories"><img src="https://img.shields.io/badge/HACS-Custom-41BDF5?style=for-the-badge&logo=homeassistantcommunitystore&logoColor=white" alt="HACS custom repository"></a>
+  <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
+  <img src="https://img.shields.io/badge/version-0.11.3-18BCF2?style=for-the-badge" alt="Version 0.11.3">
+  <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
+</p>
+
+<p align="center">
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=amartins14&repository=HA-Access-Manager&category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open this repository in HACS"></a>
+  <a href="https://my.home-assistant.io/redirect/config_flow_start/?domain=access_manager"><img src="https://my.home-assistant.io/badges/config_flow_start.svg" alt="Add the Access Manager integration"></a>
+</p>
+
+<p align="center">
+  <img src="docs/images/users.jpg" alt="Users tab: each person with their role, login and access dates" width="49%">
+  <img src="docs/images/role-devices.jpg" alt="Role editor: a room set to Control with a door sensor hidden and a TV sensor set to See" width="49%">
+</p>
+
+<sub>Screenshots use made-up sample data and HA's dark theme; the panel follows whatever theme you use.</sub>
+
+---
+
+## Contents
+
+- [Why](#why) · [Features](#features) · [Install](#install) · [Using it](#using-it)
+- [How access is decided](#how-access-is-decided) · [Home Assistant versions](#home-assistant-versions)
+- [Limits](#limits) · [Lifecycle](#lifecycle) · [Files and data](#files-and-data) · [Development](#development)
+
+## Why
+
+Home Assistant already has a working permission engine: it filters the states sent to each
+user and refuses actions on entities they may not control. But it has no UI, and it only ships
+three groups: Administrators, Users (every entity) and Read Only. Hiding dashboard views only
+hides cards; it isn't access control.
+
+Access Manager is the missing UI. It edits HA's **own** permissions, so restrictions are
+enforced by HA itself, on every device and in the official apps, and it adds the filtering HA
+lacks (room and device names, pages, Activity, popups, Assist, search, notifications).
+
+## Features
+
+| | |
+|---|---|
+| 🏠 **Rooms, devices, entities** | Hidden, See or Control per room, with exceptions per device or entity: a door sensor hidden in a room guests control. Rooms grouped by floor. |
+| 🧭 **Sidebar pages** | Pick which pages and dashboards a role gets. Others vanish from the sidebar and can't be opened by address. |
+| 🎛️ **Features** | Device history and activity in popups, Search, Assist, editing tools and notifications, per role. |
+| 🌡️ **Action limits** | Per role: a thermostat range, a maximum light brightness and a maximum volume. |
+| 👁️ **Role preview** | See exactly which devices a role gives, with See or Control, before saving. |
+| 📱 **Sign-in QR** | A one-time, 30-second QR code that signs a guest's phone browser in, no password typing. |
+| 📜 **History** | Who changed which user or role, and when; also what Access did on its own. |
+| 👤 **Users** | Create, edit and delete HA users: login, password, picture, administrator, local network only. |
+| ⏱️ **Access windows** | *From* and *Until* dates per user; outside them the user is turned off and signed out everywhere. Roles can set a default length. |
+| 🛡️ **Fails closed** | Turning Access off never unlocks anyone, and new devices stay hidden until a role covers them. |
+| 🎨 **Native feel** | Follows your HA theme with its own menus, date picker and dialogs; works on phones and in the HA apps. |
+| 🔎 **Version aware** | Warns in the panel and in Repairs when HA is newer than tested or something it filters has moved. |
+
+<p align="center">
+  <img src="docs/images/roles.jpg" alt="Roles tab: HA Default, Guest, Kids and Cleaner with what each allows" width="49%">
+  <img src="docs/images/user-editor.jpg" alt="User editor: login, password and the dates the user can sign in" width="49%">
+</p>
+
+## Install
+
+**HACS** (recommended)
+
+1. Use the **Open this repository in HACS** button above, or in HACS add
+   `https://github.com/amartins14/HA-Access-Manager` as a custom repository of type *Integration*.
+2. Install **Access Manager** and restart Home Assistant.
+3. Use the **Add integration** button above, or go to Settings → Devices & services →
+   Add integration → **Access Manager**.
+
+**Manual**
+
+Copy `custom_components/access_manager` into `/config/custom_components/` and restart, then add
+the integration as in step 3. Over SSH, `tools/install.sh <zip> <sha256>` does this with a
+checksum check, a version gate and automatic rollback (backups in `/config/access_manager_install`,
+or `ACCESS_MANAGER_HOME`); `python tools/package.py` builds the zip.
+
+Installing changes no user or role. Existing custom groups, such as a hand-made `guest-access`,
+show up as roles. **Access** then appears in the sidebar for administrators.
+
+## Using it
+
+<img src="docs/images/phone.jpg" alt="The Users tab on a phone" width="240" align="right">
+
+### Users
+
+Each person shows their login, access dates and role. Open a person to edit them, including
+their role. **New user** creates one, with a generated password. **Access ending soon** at the
+top lists anyone whose access ends within a day, with **+1 day** and **+1 week** buttons.
+
+The editor has two tabs, **Account** and **Access**.
+
+- **Login** (Account): display name, username, password and picture.
+- **Passwords:** **New user** and **Reset password** generate a temporary password, shown **once**
+  after saving with a **Copy** button so you can send it. Access never stores it readable; it
+  only remembers the hash HA stores, to tell when the user has chosen their own. With **Ask for
+  a new password at first sign-in** (on by default), the user's HA app shows a *Choose your own
+  password* screen with no way around it. They just signed in with the temporary password, so it
+  asks only for the new one, twice; Access checks on the server that they still have the
+  temporary one before setting it. Rules, in the screen and on the server: at least 8 characters,
+  not only spaces, not the username, not the temporary password.
+- **Sign-in QR:** after saving a new password for a non-admin, Access shows a QR code first (the
+  password is one tap away), and **Sign-in QR** on the user's Account tab makes a new one any
+  time. Scanning it opens a page on your HA with a **Sign in** button that signs that phone's
+  browser in as them. A code must be scanned within **30 seconds** and confirmed within 2
+  minutes, works **once**, is replaced by **New code**, and lives only in memory. Opening the
+  page doesn't use it, so chat apps that preview links can't. Not for administrators; users on
+  *Local network only* only from home. It signs in the browser, not the HA app, which has its own
+  login. With *Ask for a new password at first sign-in*, they then choose their own password.
+- **Alerts:** anyone still signing in with a temporary password gets a *Temporary password* chip,
+  a notice at the top of the Users tab, and a repair under Settings → System → Repairs, until
+  they change it. The screen is in the HA app, so someone calling HA's API directly with a
+  token could skip it; the alert stays until the password really changes.
+- **Role and permissions** (Access): role, administrator, local network only. The Users list only
+  shows each role; change it here, where saving asks first.
+- **When they can sign in** (Access): *Can sign in*, and optional *From* and *Until* with quick picks
+  (role default, 1 day, 1 week, 30 days). Outside the dates the user is turned off in HA and
+  signed out everywhere, at the exact time, also after a restart.
+- **Safety:** you can't disable, time-limit, demote or delete the owner or yourself. Risky
+  changes (role, administrator, sign-in off, new password or username, local only) ask first.
+- **Delete** (Account) removes the user and their login. The dialog also offers to delete their
+  *person* (Settings → People): ticked when it has no phones or trackers, unticked when it has,
+  since deleting it also removes their presence history.
+- The eye button moves accounts you don't manage, such as add-on users, to a collapsed
+  **Hidden users** list. Only the list changes, never their access.
+
+### Roles
+
+<br clear="right">
+
+**New users get** at the top of the Roles tab picks the default role. Users you add with **New user**
+start with it, and so do non-admin users added in HA's own Settings → People (HA would otherwise
+give them HA Default); the role is marked **Default**. Administrators are never changed.
+
+**HA Default** is Home Assistant's built-in level (everything except settings); it's listed
+read-only. Open any other role, or **New role**, which starts with nothing: no rooms, no pages
+and every feature off. The editor has five tabs, **Rooms**, **Pages**, **Features**, **Preview**
+and **Settings**, each showing a short count (such as *Pages 3/6*) and a dot when it has unsaved
+changes. **Save** in the top bar saves all of them.
+
+- **Rooms and devices** (Rooms): each room is a card with its HA icon and one level button: grey **Hidden**, blue **See**
+  or green **Control**; tap it to change the level. Tap a room to open its devices, and a device
+  to open its entities, each with its own button. A row that follows its room shows the room's
+  level dashed, marked *room*; picking a different level makes an exception, and **Same as room**
+  in the menu removes it. Floors are headings with an **All** button, and **All rooms** sits next
+  to one search box for rooms, devices and entities. Things in no room are listed under
+  *Elsewhere* and stay hidden unless given a level.
+- **Default access duration** (Settings): how long new members may sign in; picking the role for a user
+  fills in their *Until*.
+- **Local network only** (Settings): every member can only sign in from home. HA keeps this per
+  user, so Access sets it for each member, keeps it on (also if it's turned off in HA's own user
+  settings), shows it as *Set by the role* in the user editor, and gives each person their own
+  value back when they leave the role or the setting is turned off.
+- **Sidebar pages** (Pages): which pages and dashboards the role gets, each with its sidebar icon.
+- **Features**: device popup history and activity, the dashboard header's Search, Assist and
+  editing tools, and notifications. A section's **All** box is a square checkbox (checked,
+  empty or mixed), so it can't be confused with a single option's switch.
+- **Limits** (Features): for devices the role can control, keep thermostats in a range, lights up
+  to a brightness, and speakers and TVs up to a volume. A member's request past a limit is
+  brought inside it before HA runs it (a REST API call past a limit is refused instead), and
+  anything that still ends past a limit after their action (a brightness step, a script they
+  run, Assist) is set back right after. Administrators and automations are never limited.
+- **Preview**: what members get with the role as it is in the editor, unsaved changes included:
+  pages, features, limits, and every device by room with *See* or *Control*. The server works it
+  out exactly as saving would.
+- **Duplicate** and **Delete** (Settings): Duplicate starts a new role from the open one, including unsaved changes. Delete works
+  once no one has the role.
+
+### History
+
+The **History** tab lists changes made in Access, newest first: who made each one and when, and
+what changed (role, dates, password reset, a role's rooms, pages, features or limits). It also
+lists what Access did on its own, such as an access window ending, and users choosing their own
+password. Only administrators can open it; the latest 300 entries are kept.
+
+## How access is decided
+
+- HA allows only what a role grants; anything not granted doesn't exist for that user.
+- A room's level applies to everything in it; a device's own level beats its room, and an
+  entity's own level beats its device. An entity's room is the one HA shows it in (its own
+  area, else its device's).
+- Each user has exactly one role. HA merges a user's groups, so keeping the built-in Users group
+  next to a role would grant everything. Administrators always have full access.
+- Changes apply live; HA re-checks permissions on every state update and action. Devices that
+  were just granted appear after the user's app reloads.
+
+<details>
+<summary><b>Explicit entity lists</b>: why rooms aren't granted as rooms</summary>
+
+HA's permission rules can only *allow*, so they can't say "this room except that sensor".
+Access therefore writes each role to HA as an explicit list of entities, never as whole rooms.
+It rebuilds the lists at start-up and about two seconds after a device, entity or room changes,
+so a new device in a room gets that room's level. While Access is off, devices added meanwhile
+stay hidden until it's back, which is the safe direction for guests.
+
+Roles made before 0.9 granted whole rooms. They're converted once at start-up to the same
+access and kept as settings Access can edit; the runtime check compares every entity before and
+after. Only an entity placed in a different room than its device can change: it now follows
+the room HA shows it in.
+</details>
+
+<details>
+<summary><b>Names, pages, popups and Activity</b>: what else is filtered</summary>
+
+- **Names:** HA normally sends every user the full room, device and entity lists. For users with
+  a role, Access filters them, so a hidden room doesn't appear on their Overview, and neither does
+  a room with nothing they can see. Admins and *HA Default* users get HA's unfiltered lists.
+- **Sidebar pages:** a page a role doesn't get is removed from the list HA sends that user, so the
+  app has no route to it, even by address. Media (`media_source/*`) and Energy (`energy/*`) data
+  is refused with the page. Pages like Map or dashboards only read states, so the room rules
+  already limit them. *Profile* is always allowed.
+- **Device popups:** *History of their devices* and *Activity of their devices* control the data
+  itself. Data on, page off: the popup keeps its graph and list without the **Show more** link.
+  Data off: `history/*` and `/api/history`, or `logbook/*`, are refused, and the popup's
+  section and header History button are removed, along with the sidebar page. The popup changes
+  come from a small script (`popup.js`) that does nothing for admins and users without a role.
+- **Activity:** HA's logbook doesn't check permissions. For users with a role, Access limits every
+  Activity request to entities they can read; the REST logbook is refused for them.
+- **Admin-only pages** (add-ons like Mealie or Zigbee2MQTT, admin-only dashboards, Access itself)
+  aren't listed: HA never shows them to non-admins, and add-ons refuse non-admins themselves.
+</details>
+
+<details>
+<summary><b>Dashboard menu, Assist, Search and notifications</b></summary>
+
+The header of every dashboard and area page has Search, Assist and editing tools (Edit, Refresh,
+Unused entities), in the ⋮ menu on phones. Each can be switched off per role; the ⋮ button
+disappears when nothing is left in it.
+
+- **Assist** off refuses `conversation/process`, `conversation/prepare`, `assist_pipeline/run`
+  and `/api/conversation/process`. HA's Assist answers from every entity exposed to it, not from
+  the user's permissions, so with Assist on a guest can *ask* about devices outside their role.
+  They still can't control them.
+- **Search** off refuses `search/related`. With Search on, users with a role only get related
+  items they can see; HA's own `search/related` has no permission check.
+- **Editing tools** off only hides them: saving shared dashboards is already admin-only.
+- **Notifications** are shared by all users in HA and not addressed to anyone, so a role shows
+  all of them or none. Companion app push notifications are separate and go only to the phones
+  an automation targets.
+</details>
+
+## Home Assistant versions
+
+Access Manager uses parts of Home Assistant that can change between releases. It's tested on the
+release lines listed in `compat.py` (now **2026.10** and **2026.11**) and needs at least
+2026.10.0. On any other version it still runs, but warns in three places: the log, a repair
+under Settings → System → Repairs, and a banner at the top of the Access panel. The warning also
+lists any HA command or route it expected to filter but didn't find, since that filtering is then
+off. If HA's auth storage itself changed, setup stops instead, and existing roles stay in force.
+
+## Limits
+
+- Settings stay all or nothing: non-admins have no settings access, admins have all of it.
+- HA's own Settings → People → Users page shows a role's group column blank, and toggling
+  *Administrator* there resets the user to a built-in group, removing their role.
+- A few integration actions that don't target an entity aren't covered by entity permissions.
+- HA lets any user render templates and test conditions, which read every entity's state. Access
+  refuses these for users with a role, so a dashboard card that uses a template (such as a
+  markdown card with `{{ }}`) shows an error for them instead of revealing hidden devices.
+- HA has no public API for custom groups, so `auth_bridge.py` uses HA's private auth store. Setup
+  refuses to run if that layout changes, and existing roles keep working.
+- The extra filtering replaces some of HA's websocket commands and HTTP routes, which aren't a
+  public API either. Anything Access can't find is reported in Settings → System → Repairs and left
+  unfiltered, and HA releases newer than the tested ones get a warning: a new HA release can change
+  behaviour before Access is updated.
+- *Local network only* (HA's own setting, and Access's role setting) depends on HA seeing each
+  visitor's real address. Behind a reverse proxy or tunnel, set HA's `http:` `use_x_forwarded_for`
+  and `trusted_proxies`, and make the proxy send `X-Forwarded-For`; otherwise every remote visitor
+  looks local and can sign in.
+- HA doesn't record refused attempts, so there's no log of what a guest *tried* to do; Activity
+  and History show what users actually did.
+
+## Lifecycle
+
+- **Status:** a failed setup shows under Settings → Devices & services → Access Manager. Each
+  change is logged as `Access Manager …`.
+- **Disable:** disable the integration entry. The panel disappears and existing roles **stay
+  enforced**, so disabling never unlocks a guest. The extra filtering (names, pages, Activity,
+  popups, notifications) goes back to HA's defaults until it's enabled again.
+- **Upgrade or roll back:** update in HACS, or rerun `install.sh` with the new or previous
+  package; it keeps the replaced files.
+- **Uninstall:** first move users back to *HA Default* and delete their roles, then remove the
+  integration. Roles left in place keep restricting their users afterwards.
+
+## Files and data
+
+| What | Where |
+|---|---|
+| Role permissions (the explicit entity lists) | HA's own `/config/.storage/auth` |
+| Room/device/entity levels, pages, features, limits, default duration | `/config/.storage/access_manager.roles` |
+| Access windows; members' own *Local network only* while a role sets it; temporary-password hashes (never the password) | `/config/.storage/access_manager.users` |
+| Change history (latest 300) | `/config/.storage/access_manager.history` |
+| User pictures | On the user's *person*, in HA's image store |
+
+Source, in `custom_components/access_manager/`:
+
+| File | Role |
+|---|---|
+| `roles.py` | Policy rules and the room/device/entity resolver (pure Python) |
+| `grants.py` | Rebuilds each role's explicit list when devices change |
+| `auth_bridge.py` | The only module touching HA's auth internals |
+| `users.py`, `access_window.py` | Users through HA's public auth API; access-window rules |
+| `registry_filter.py`, `guards.py`, `ws_patch.py` | Name filtering; pages, Activity, features; command wrapping |
+| `compat.py` | Home Assistant version check |
+| `limits.py`, `limit_guard.py` | Action limits (pure rules) and where they're applied |
+| `history.py` | Change history |
+| `sign_in.py` | One-time sign-in codes and their page |
+| `frontend/panel.js`, `frontend/popup.js` | The Access panel; popup and menu adjustments |
+| `brand/` | The integration icon shown in Home Assistant |
+
+## Development
+
+```sh
+python -m unittest discover -s tests -p 'test_*.py'   # policy, resolver, windows, versions
+node tests/test_panel.mjs                             # renders the panel without a browser
+node --check custom_components/access_manager/frontend/panel.js
+python tools/package.py                               # build/access-manager-<version>.zip + SHA256SUMS
+```
+
+`tests/ha_runtime_check.py` runs inside the official Home Assistant image with no network (see
+CI). It checks Access against HA's real auth store, registries and permission engine: hidden
+rooms are unreadable, a hidden device inside a controlled room stays hidden, new and moved
+devices follow their room after a rebuild, old roles convert with identical access, users and
+access windows work, and data survives save and reload. Changes in each release are listed in
+[CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE). Security issues: see [SECURITY.md](SECURITY.md).

@@ -1,0 +1,24 @@
+{
+  "title": "Access Manager",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Access Manager",
+        "description": "Adds an Access panel to the sidebar for administrators to limit which rooms and devices each user can see and control."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Access Manager is already set up."
+    }
+  },
+  "issues": {
+    "untested_ha_version": {
+      "title": "Access Manager may not work on this Home Assistant version",
+      "description": "{details}\n\nAccess Manager uses parts of Home Assistant that can change between releases. Until it is updated, check that restricted users still see only what their role allows."
+    },
+    "temporary_passwords": {
+      "title": "{count} user(s) still use a temporary password",
+      "description": "These users still sign in with the password set for them in Access: {names}.\n\nAnyone who has seen that password can sign in as them. Open Access → Users and ask them to choose their own (turn on \"Ask for a new password\"), or set a new one."
+    }
+  }
+}

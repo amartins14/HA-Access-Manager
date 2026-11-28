@@ -1,0 +1,948 @@
+"""Run with an installed Home Assistant: real auth store, registries and permission engine.
+
+Proves the bridge against HA itself: area grants follow device areas, hidden areas are
+unreadable, edits apply to an existing user without restart, and roles survive a save/reload.
+No network, no live configuration.
+"""
+import asyncio
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from homeassistant import config_entries
+from homeassistant.auth import auth_manager_from_config
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
+
+from custom_components.access_manager.auth_bridge import AuthBridge
+from custom_components.access_manager import guards, registry_filter
+from custom_components.access_manager.roles import FULL_ACCESS
+from custom_components.access_manager.settings import RoleSettings
+from custom_components.access_manager.ws_patch import CommandPatcher
+from aiohttp import web
+from types import SimpleNamespace
+from homeassistant.components import websocket_api
+from homeassistant.components.config import area_registry as ws_areas, device_registry as ws_devices
+from homeassistant.components.config import entity_registry as ws_entities
+from homeassistant.helpers.json import json_bytes
+import json
+
+
+class Connection:
+    """Captures what HA's list handlers would send over the websocket."""
+    def __init__(self, user):
+        self.user, self.sent, self.subscriptions = user, [], {}
+    def send_result(self, msg_id, result=None):
+        self.sent.append(json.loads(json_bytes({"id": msg_id, "type": "result", "success": True, "result": result})))
+    def send_message(self, message):
+        self.sent.append(json.loads(message if isinstance(message, (bytes, str)) else json_bytes(message)))
+    def send_error(self, msg_id, code, text):
+        self.sent.append({"id": msg_id, "success": False, "error": code})
+
+
+def send(hass, command, user, **fields):
+    handler, _schema = hass.data["websocket_api"][command]
+    connection = Connection(user)
+    handler(hass, connection, {"id": 9, "type": command, **fields})
+    return connection.sent
+
+
+def fake(hass, command, reply):
+    """Stand-in for an HA command: records each request it receives, then replies."""
+    seen = []
+    def handler(hass_, connection, msg):
+        seen.append(dict(msg))
+        connection.send_message({"id": msg["id"], "type": "result", "success": True, "result": reply})
+    hass.data.setdefault("websocket_api", {})[command] = (handler, None)
+    return seen
+
+
+def call(hass, command, user):
+    handler, _schema = hass.data["websocket_api"][command]
+    connection = Connection(user)
+    handler(hass, connection, {"id": 7, "type": command})
+    (reply,) = connection.sent
+    assert reply["success"] and reply["id"] == 7, reply
+    return reply["result"]
+
+
+def registry_view(hass, user):
+    entities = call(hass, "config/entity_registry/list_for_display", user)
+    assert "entity_categories" in entities
+    return ({a["area_id"] for a in call(hass, "config/area_registry/list", user)},
+            {d["id"] for d in call(hass, "config/device_registry/list", user)},
+            {e["entity_id"] for e in call(hass, "config/entity_registry/list", user)},
+            {e["ei"] for e in entities["entities"]})
+
+
+def expect_error(text):
+    class Check:
+        def __enter__(self): return self
+        def __exit__(self, kind, error, _tb):
+            assert kind is ValueError and text in str(error), f"expected ValueError({text!r}), got {error!r}"
+            return True
+    return Check()
+
+
+async def add_entry(hass):
+    entry = config_entries.ConfigEntry(
+        data={}, discovery_keys={}, domain="demo", minor_version=1, options={}, source="user",
+        subentries_data=None, title="Demo", unique_id=None, version=1)
+    hass.config_entries._entries[entry.entry_id] = entry
+    return entry
+
+
+async def check_device_overrides(hass, bridge, entry, sala_light, suite_light):
+    """Rooms set the default, devices/entities override; HA only gets an explicit entity list."""
+    from custom_components.access_manager.grants import RoleCompiler
+    areas, devices, entities = ar.async_get(hass), dr.async_get(hass), er.async_get(hass)
+    sala = areas.async_get_area_by_name("Sala")
+    door = devices.async_get_or_create(config_entry_id=entry.entry_id, identifiers={("demo", "door")})
+    devices.async_update_device(door.id, area_id=sala.id)
+    entities.async_get_or_create("binary_sensor", "demo", "door", device_id=door.id, config_entry=entry)
+    entities.async_get_or_create("sensor", "demo", "door_battery", device_id=door.id, config_entry=entry)
+    door_sensor = entities.async_get_entity_id("binary_sensor", "demo", "door")
+    battery = entities.async_get_entity_id("sensor", "demo", "door_battery")
+
+    settings = RoleSettings(hass)
+    await settings.load()
+    compiler = RoleCompiler(hass, bridge, settings)
+    grants = {"areas": {sala.id: "control"}, "devices": {door.id: "none"}, "entities": {battery: "read"}}
+    role_id = await bridge.save_role(None, "Door test", policy=compiler.policy(grants))
+    await settings.set_grants(role_id, grants)
+    visitor = await hass.auth.async_create_user("Visitor", group_ids=[role_id])
+    check = visitor.permissions.check_entity
+    assert check(sala_light, "control"), "the room's level applies"
+    assert not check(door_sensor, "read"), "a hidden device inside a controlled room stays hidden"
+    assert check(battery, "read") and not check(battery, "control"), "an entity setting beats its device"
+    assert not check(suite_light, "read")
+    assert set(bridge._groups[role_id].policy["entities"]) == {"entity_ids"}, "no room grants are written to HA"
+
+    # A device added to Sala later stays hidden until Access rebuilds, then follows the room.
+    lamp = devices.async_get_or_create(config_entry_id=entry.entry_id, identifiers={("demo", "lamp2")})
+    devices.async_update_device(lamp.id, area_id=sala.id)
+    entities.async_get_or_create("light", "demo", "lamp2", device_id=lamp.id, config_entry=entry)
+    lamp_light = entities.async_get_entity_id("light", "demo", "lamp2")
+    assert not visitor.permissions.check_entity(lamp_light, "read"), "new devices are hidden until rebuilt"
+    assert await bridge.set_policies({role_id: compiler.policy(grants)}) == [role_id]
+    assert visitor.permissions.check_entity(lamp_light, "control"), "after the rebuild it follows Sala"
+    # Moving the lamp out of Sala takes its access away on the next rebuild.
+    devices.async_update_device(lamp.id, area_id=None)
+    await compiler.rebuild()
+    assert not visitor.permissions.check_entity(lamp_light, "read")
+    assert await bridge.set_policies({role_id: compiler.policy(grants)}) == [], "no change, no save"
+
+    # A role from before 0.9 (whole rooms in HA) is converted once, with the same access.
+    legacy = await bridge.save_role(None, "Legacy", {sala.id: "control"}, {"sensor.demo_loose": "read"})
+    assert "area_ids" in bridge._groups[legacy].policy["entities"]
+    old_user = await hass.auth.async_create_user("Old role", group_ids=[legacy])
+    everything = [e.entity_id for e in entities.entities.values()]
+    access = lambda: {e: (old_user.permissions.check_entity(e, "read"), old_user.permissions.check_entity(e, "control"))
+                      for e in everything}
+    before = access()  # Decided by HA's own room rule (area_ids).
+    await compiler.migrate()
+    assert settings.grants(legacy) == {"areas": {sala.id: "control"}, "devices": {}, "entities": {"sensor.demo_loose": "read"}}
+    await compiler.rebuild()
+    assert set(bridge._groups[legacy].policy["entities"]) == {"entity_ids"}
+    old_user.invalidate_cache()
+    assert access() == before, "conversion keeps exactly the same access"
+    assert any(read for read, _ in before.values()), "the comparison covered granted entities"
+    await hass.auth.async_remove_user(old_user)
+    assert settings.grants(role_id)["devices"] == {door.id: "none"}, "converted roles are not touched again"
+
+    await hass.auth.async_remove_user(visitor)
+    for rid in (role_id, legacy):
+        await bridge.delete_role(rid)
+        await settings.remove(rid)
+
+
+async def check_role_local(hass, bridge, admin):
+    """A role requiring "Local network only" keeps members local; leaving gives their own value back."""
+    from custom_components.access_manager.users import UserManager
+    settings = RoleSettings(hass)
+    await settings.load()
+    manager = UserManager(hass, bridge, settings)
+    await manager.load()
+    role = await bridge.save_role(None, "Local guests", {}, {})
+    await settings.set(role, None, local_only=True)
+    other = await bridge.save_role(None, "Anywhere", {}, {})
+    await settings.set(other, None)
+
+    # Created straight into the role: local-only, own value (off) remembered.
+    uid = await manager.save(admin, None, name="Lia", username="lia", password="pw-lia-1", role_id=role, local_only=False)
+    lia = await hass.auth.async_get_user(uid)
+    assert lia.local_only, "the role makes its members local-only"
+    assert {u["id"]: u for u in await manager.users(admin.id)}[uid]["local_by_role"]
+    # Turned off in HA's own user settings: put back.
+    await hass.auth.async_update_user(lia, local_only=False)
+    await hass.async_block_till_done()
+    assert lia.local_only, "turning it off in HA is undone while the role requires it"
+    # The editor can't turn it off either while the role decides.
+    await manager.save(admin, uid, name="Lia", username="lia", role_id=role, local_only=False)
+    assert lia.local_only
+    # Moving to a role without it gives back their own value (off).
+    await manager.save(admin, uid, name="Lia", username="lia", role_id=other, local_only=False)
+    await hass.async_block_till_done()
+    assert not lia.local_only, "leaving the role restores their own setting"
+    # A user who was already local-only stays so after leaving.
+    await manager.save(admin, uid, name="Lia", username="lia", role_id=other, local_only=True)
+    await bridge.assign(uid, role)
+    await manager.enforce_local(lia)
+    await hass.async_block_till_done()
+    assert lia.local_only
+    await bridge.assign(uid, other)
+    await manager.enforce_local(lia)
+    await hass.async_block_till_done()
+    assert lia.local_only, "their own value (on) comes back"
+    # Turning the role setting off releases everyone in it.
+    await manager.save(admin, uid, name="Lia", username="lia", role_id=other, local_only=False)
+    await bridge.assign(uid, role)
+    await manager.enforce_local(lia)
+    await hass.async_block_till_done()
+    assert lia.local_only
+    await settings.set(role, None, local_only=False)
+    await manager.enforce_local_all()
+    await hass.async_block_till_done()  # Let HA's user-updated events run their own enforce too.
+    assert not lia.local_only, "turning the role setting off gives members their own value back"
+    assert uid not in manager._local_before
+
+    await manager.delete(admin, uid)
+    await hass.async_block_till_done()
+    manager.stop()
+    for rid in (role, other):
+        await bridge.delete_role(rid)
+        await settings.remove(rid)
+
+
+async def check_limits(hass, bridge, admin, sala_light):
+    """Role limits: members' requests are clamped, REST past a limit is refused, a state still past
+    a limit after a member's action is set back; admins are untouched. Also extend and preview."""
+    from homeassistant.core import Context
+    from custom_components.access_manager import limit_guard
+    from custom_components.access_manager import ws_preview_role
+    from custom_components.access_manager.history import HistoryLog
+    from custom_components.access_manager.users import UserManager
+    settings = RoleSettings(hass)
+    await settings.load()
+    role = await bridge.save_role(None, "Limited", {"sala": "control"}, {})
+    await settings.set(role, None, limits={"temp_min": 16, "temp_max": 26, "light_max": 60, "volume_max": 40})
+    assert settings.get(role)["limits"] == {"temp_min": 16.0, "temp_max": 26.0, "light_max": 60, "volume_max": 40}
+    with expect_error("between 1 and 100"):
+        await settings.set(role, None, limits={"light_max": 0})
+    member = await hass.auth.async_create_user("Mia", group_ids=[role])
+
+    seen = fake(hass, "call_service", None)
+    app = web.Application()
+    async def services(request):
+        return web.Response(text="ran")
+    app.router.add_post("/api/services/{domain}/{service}", services)
+    hass.http = SimpleNamespace(app=app)
+    patcher = CommandPatcher(hass)
+    stop = limit_guard.install(patcher, settings)
+    assert not patcher.missing, patcher.missing
+
+    send(hass, "call_service", member, domain="climate", service="set_temperature",
+         service_data={"entity_id": "climate.x", "temperature": 30})
+    send(hass, "call_service", member, domain="light", service="turn_on", service_data={"brightness_pct": 100})
+    send(hass, "call_service", admin, domain="light", service="turn_on", service_data={"brightness_pct": 100})
+    assert [m["service_data"] for m in seen] == [
+        {"entity_id": "climate.x", "temperature": 26.0}, {"brightness_pct": 60}, {"brightness_pct": 100}], seen
+
+    class Request(dict):
+        def __init__(self, user, domain, service, body):
+            super().__init__(hass_user=user)
+            self.match_info, self._body, self.body_exists = {"domain": domain, "service": service}, body, True
+        async def json(self):
+            return self._body
+    route = next(r for res in app.router.resources() if res.canonical.startswith("/api/services/") for r in res)
+    assert (await route._handler(Request(member, "media_player", "volume_set", {"volume_level": 0.9}))).status == 403
+    assert (await route._handler(Request(member, "media_player", "volume_set", {"volume_level": 0.3}))).text == "ran"
+    assert (await route._handler(Request(admin, "media_player", "volume_set", {"volume_level": 0.9}))).text == "ran"
+
+    # A brightness step or script the member started that still ends too bright is set back.
+    fixes = []
+    async def turn_on(call):
+        fixes.append((dict(call.data), call.context.user_id))
+    hass.services.async_register("light", "turn_on", turn_on)
+    hass.states.async_set(sala_light, "on", {"brightness": 255}, context=Context(user_id=member.id))
+    await hass.async_block_till_done()
+    assert fixes == [({"entity_id": sala_light, "brightness": 153}, None)], fixes
+    hass.states.async_set(sala_light, "on", {"brightness": 255}, context=Context(user_id=admin.id))
+    hass.states.async_set(sala_light, "on", {"brightness": 254}, context=Context())
+    await hass.async_block_till_done()
+    assert len(fixes) == 1, "admins and automations are not limited"
+    stop()
+    patcher.restore()
+    hass.services.async_remove("light", "turn_on")
+
+    # Preview: what saving would compile, for the draft as it is.
+    hass.data["access_manager"] = bridge
+    websocket_api.async_register_command(hass, ws_preview_role)
+    (reply,) = send(hass, "access_manager/preview_role", admin, areas={"sala": "read"}, devices={},
+                    entities={sala_light: "control"})
+    levels = reply["result"]["levels"]
+    assert reply["success"] and levels[sala_light] == "control" and set(levels.values()) == {"read", "control"}, reply
+    from homeassistant.exceptions import Unauthorized
+    try:
+        send(hass, "access_manager/preview_role", member, areas={}, devices={}, entities={})
+        raise AssertionError("preview is for admins")
+    except Unauthorized:
+        pass
+    hass.data.pop("access_manager")
+
+    # Extend: from the current end, or from now when it already ended; history records the end.
+    manager = UserManager(hass, bridge, settings)
+    manager.history = HistoryLog(hass)
+    await manager.history.load()
+    await manager.load()
+    from homeassistant.util import dt as dt_util
+    from datetime import timedelta
+    end = dt_util.utcnow() + timedelta(hours=2)
+    uid = await manager.save(admin, None, name="Ezra", username="ezra", password="pw-ezra-12", role_id=role,
+                             ends_at=end.isoformat())
+    new_end = await manager.extend(admin, uid, 24)
+    assert abs(dt_util.parse_datetime(new_end) - (end + timedelta(hours=24))) < timedelta(seconds=2), new_end
+    with expect_error("Invalid duration"):
+        await manager.extend(admin, uid, 0)
+    with expect_error("no end date"):
+        await manager.extend(admin, member.id, 24)
+    await manager.save(admin, uid, name="Ezra", username="ezra", role_id=role,
+                       starts_at=(dt_util.utcnow() - timedelta(hours=3)).isoformat(),
+                       ends_at=(dt_util.utcnow() + timedelta(seconds=1)).isoformat())
+    await asyncio.sleep(1.5)
+    await manager.reconcile()
+    ezra = await hass.auth.async_get_user(uid)
+    assert not ezra.is_active
+    assert manager.history.entries()[0]["text"] == "Ezra's access ended", manager.history.entries()
+    await manager.extend(admin, uid, 24)
+    assert ezra.is_active, "extending an ended window lets them in again"
+    await manager.delete(admin, uid)
+    await hass.async_block_till_done()
+
+    # The panel's commands record who changed what.
+    import custom_components.access_manager as integration
+    from custom_components.access_manager.grants import RoleCompiler
+    hass.data.update({"access_manager": bridge, "access_manager_settings": settings, "access_manager_users": manager,
+                      "access_manager_compiler": RoleCompiler(hass, bridge, settings),
+                      "access_manager_history": manager.history})
+    for handler in (integration.ws_save_role, integration.ws_save_user, integration.ws_extend_user,
+                    integration.ws_delete_user, integration.ws_delete_role):
+        websocket_api.async_register_command(hass, handler)
+
+    async def run(command, **fields):
+        handler, schema = hass.data["websocket_api"][command]
+        connection = Connection(admin)
+        connection.async_handle_exception = lambda msg, err: (_ for _ in ()).throw(err)
+        handler(hass, connection, schema({"id": 9, "type": command, **fields}))  # With HA's defaults filled in.
+        await hass.async_block_till_done(wait_background_tasks=True)
+        (reply,) = connection.sent
+        assert reply["success"], reply
+        return reply["result"]
+    rid = (await run("access_manager/save_role", name="Kids", areas={"sala": "read"}, entities={}))["role_id"]
+    await run("access_manager/save_role", role_id=rid, name="Kids", areas={"sala": "read"}, entities={},
+              assist=False, limits={"light_max": 50})
+    ivo_end = (dt_util.utcnow() + timedelta(hours=5)).isoformat()
+    uid = (await run("access_manager/save_user", name="Ivo", username="ivo", password="pw-ivo-123", role_id=rid,
+                     ends_at=ivo_end))["user_id"]
+    await run("access_manager/save_user", user_id=uid, name="Ivo", username="ivo", role_id=role, ends_at=ivo_end)
+    await run("access_manager/extend_user", user_id=uid, hours=24)
+    await run("access_manager/delete_user", user_id=uid)
+    await run("access_manager/delete_role", role_id=rid)
+    entries = [(e["by"], e["text"], [c if isinstance(c, str) else c["text"] for c in e["changes"]])
+               for e in reversed(manager.history.entries()[:7])]
+    assert entries == [
+        ("Admin", "Created role Kids", []),
+        ("Admin", "Changed role Kids", ["Assist off", "Limits: lights up to 50%"]),
+        ("Admin", "Created user Ivo", ["Role: Kids"]),
+        ("Admin", "Changed Ivo", ["Role: Kids → Limited"]),
+        ("Admin", "Extended Ivo", ["Until"]),
+        ("Admin", "Deleted user Ivo", []),
+        ("Admin", "Deleted role Kids", []),
+    ], entries
+    for key in ("access_manager", "access_manager_settings", "access_manager_users", "access_manager_compiler",
+                "access_manager_history"):
+        hass.data.pop(key)
+    manager.stop()
+    await hass.auth.async_remove_user(member)
+    await bridge.delete_role(role)
+    await settings.remove(role)
+
+
+async def check_sign_in(hass, bridge, admin):
+    """Sign-in codes: open within 30 s, confirm within 2 min, once; a real HA token for the user."""
+    from homeassistant.components.http import KEY_HASS
+    from custom_components.access_manager import sign_in
+    from custom_components.access_manager.history import HistoryLog
+
+    now = [1000.0]
+    codes = sign_in.SignInCodes(clock=lambda: now[0])
+    role = await bridge.save_role(None, "QR guests", {}, {})
+    guest = await hass.auth.async_create_user("Quinn", group_ids=[role])
+    history = HistoryLog(hass)
+    hass.data.update({"access_manager_codes": codes, "access_manager_history": history})
+    view = sign_in.SignInView()
+
+    class Request:
+        def __init__(self, body=None, remote="203.0.113.9", host="ha.example.com", origin=None):
+            self.app = {KEY_HASS: hass}
+            self._body, self.remote, self.host, self.scheme = body, remote, host, "https"
+            self.headers = {"Origin": origin} if origin else {}
+        async def json(self):
+            if self._body is None:
+                raise ValueError("no body")
+            return self._body
+    client = {"client_id": "https://ha.example.com/"}
+
+    # Not opened in time, or never opened: no sign-in.
+    code = codes.create(guest.id)
+    now[0] += 31
+    assert (await view.get(Request(), code)).status == 410, "a code must be opened within 30 s"
+    code = codes.create(guest.id)
+    assert (await view.post(Request(client), code)).status == 410, "only after the page was opened"
+    # Opened, then confirmed: a working token for that user, once.
+    code = codes.create(guest.id)
+    page = await view.get(Request(), code)
+    assert page.status == 200 and "Sign in as Quinn" in page.text and page.headers["Cache-Control"] == "no-store"
+    assert (await view.get(Request(), code)).status == 200, "opening again (a link preview) doesn't use it"
+    now[0] += 100  # Confirm window: 2 minutes from when the code was made.
+    reply = await view.post(Request(client), code)
+    assert reply.status == 200, reply.text
+    tokens = json.loads(reply.text)
+    refresh = hass.auth.async_validate_access_token(tokens["access_token"])
+    assert refresh is not None and refresh.user.id == guest.id and refresh.client_id == "https://ha.example.com/"
+    assert hass.auth.async_get_refresh_token_by_token(tokens["refresh_token"]).user.id == guest.id
+    assert (await view.post(Request(client), code)).status == 410, "a code works once"
+    assert history.entries()[0]["text"] == "Quinn signed in with a QR code"
+    # Too late to confirm.
+    code = codes.create(guest.id)
+    await view.get(Request(), code)
+    now[0] += 121
+    assert (await view.post(Request(client), code)).status == 410
+    # A new code replaces the previous one.
+    first = codes.create(guest.id)
+    second = codes.create(guest.id)
+    assert (await view.get(Request(), first)).status == 410 and (await view.get(Request(), second)).status == 200
+    # The client id must be this site's own address.
+    assert (await view.post(Request({"client_id": "https://evil.example/"}), second)).status == 400
+    # Behind a proxy or tunnel HA sees its internal host; the browser's Origin is the page's address.
+    code = codes.create(guest.id)
+    await view.get(Request(host="homeassistant:8123"), code)
+    assert (await view.post(Request(client, host="homeassistant:8123", origin="https://ha.example.com"), code)).status == 200
+    code = codes.create(guest.id)
+    await view.get(Request(), code)
+    assert (await view.post(Request(client, origin="https://other.example"), code)).status == 400, "Origin must match"
+    # Local-network-only users: only from home.
+    await hass.auth.async_update_user(guest, local_only=True)
+    code = codes.create(guest.id)
+    await view.get(Request(), code)
+    assert (await view.post(Request(client), code)).status == 403
+    code = codes.create(guest.id)
+    await view.get(Request(remote="192.168.1.50"), code)
+    assert (await view.post(Request(client, remote="192.168.1.50"), code)).status == 200
+    # Admins never; turned-off users not.
+    with expect_error("Administrators"):
+        await sign_in.eligible(hass, admin.id)
+    await hass.auth.async_update_user(guest, is_active=False)
+    with expect_error("can’t sign in right now"):
+        await sign_in.eligible(hass, guest.id)
+    # Access disabled: every code is expired.
+    hass.data.pop("access_manager_codes")
+    assert (await view.get(Request(), second)).status == 410
+    hass.data.pop("access_manager_history")
+    await hass.auth.async_remove_user(guest)
+    await bridge.delete_role(role)
+
+
+async def check_default_role(hass, bridge, admin):
+    """New non-admin users (as Settings → People makes them) get the default role; Access's own
+    new users keep the role picked for them; admins and an unset default are left alone."""
+    from custom_components.access_manager.users import UserManager
+    settings = RoleSettings(hass)
+    await settings.load()
+    manager = UserManager(hass, bridge, settings)
+    await manager.load()
+    role = await bridge.save_role(None, "Newcomers", {}, {})
+    await settings.set_default_role(role)
+
+    people_page = await hass.auth.async_create_user("From People", group_ids=["system-users"])
+    await hass.async_block_till_done()
+    assert [g.id for g in people_page.groups] == [role], "a user made in Settings → People gets the default role"
+    new_admin = await hass.auth.async_create_user("New admin", group_ids=["system-admin"])
+    await hass.async_block_till_done()
+    assert [g.id for g in new_admin.groups] == ["system-admin"], "administrators are left alone"
+    uid = await manager.save(admin, None, name="Picked", username="picked", password="pw-picked-1", role_id=FULL_ACCESS)
+    await hass.async_block_till_done()
+    picked = await hass.auth.async_get_user(uid)
+    assert [g.id for g in picked.groups] == [FULL_ACCESS], "a role picked in Access isn't replaced"
+
+    await settings.set_default_role(None)
+    plain = await hass.auth.async_create_user("Plain", group_ids=["system-users"])
+    await hass.async_block_till_done()
+    assert [g.id for g in plain.groups] == ["system-users"], "without a default role nothing changes"
+    # A deleted default role falls back to HA Default.
+    await settings.set_default_role(role)
+    for user in (people_page, new_admin, picked, plain):
+        await hass.auth.async_remove_user(user)
+    await bridge.delete_role(role)
+    await settings.remove(role)
+    assert settings.default_role is None
+    manager.stop()
+
+
+async def check_password_migration(hass, bridge):
+    """Readable passwords from before 0.10: users still on them are flagged, then the file goes."""
+    from homeassistant.auth.providers import homeassistant as auth_ha
+    from homeassistant.helpers.storage import Store
+    from custom_components.access_manager.users import UserManager
+    provider = auth_ha.async_get_provider(hass)
+    still, changed = [], []
+    for name, password, now in (("Mig", "pw-mig-1", "pw-mig-1"), ("Moved", "pw-old-1", "pw-new-2")):
+        user = await hass.auth.async_create_user(name, group_ids=["system-users"])
+        await provider.async_add_auth(name.lower(), now)
+        await hass.auth.async_link_user(user, await provider.async_get_or_create_credentials({"username": name.lower()}))
+        (still if password == now else changed).append((user, password))
+    await Store(hass, 1, "access_manager.passwords").async_save(
+        {"passwords": {user.id: password for user, password in still + changed}})
+    manager = UserManager(hass, bridge)
+    await manager.load()
+    assert still[0][0].id in manager._temporary and not manager._temporary[still[0][0].id]["require"], "still on it: flagged"
+    assert changed[0][0].id not in manager._temporary, "already changed: not flagged"
+    assert await Store(hass, 1, "access_manager.passwords").async_load() is None, "readable file removed"
+    manager.stop()
+    for user, _ in still + changed:
+        await hass.auth.async_remove_user(user)
+
+
+async def check_compat(hass):
+    """Untested HA version -> repair issue in HA's own registry; a tested one clears it."""
+    from homeassistant.helpers import issue_registry as ir
+    from custom_components.access_manager import _report_compatibility, compat, ISSUE, DOMAIN
+    await ir.async_load(hass)
+    registry = ir.async_get(hass)
+    _report_compatibility(hass, compat.check("2099.1.0"))
+    issue = registry.async_get_issue(DOMAIN, ISSUE)
+    assert issue and issue.severity == ir.IssueSeverity.WARNING and "newer" in issue.translation_placeholders["details"]
+    assert hass.data[f"{DOMAIN}_compat"]["status"] == "newer"
+    _report_compatibility(hass, compat.check("2026.9.0"))
+    assert registry.async_get_issue(DOMAIN, ISSUE).severity == ir.IssueSeverity.ERROR
+    _report_compatibility(hass, compat.check("2026.11.3"))
+    assert registry.async_get_issue(DOMAIN, ISSUE) is None and hass.data[f"{DOMAIN}_compat"]["ok"]
+
+
+def _credential_of(user):
+    return next(c for c in user.credentials if c.auth_provider_type == "homeassistant")
+
+
+async def check_users(hass, bridge, admin):
+    """User CRUD, access windows, temporary passwords and role default duration on HA's real auth."""
+    from homeassistant.helpers import issue_registry as ir
+    from homeassistant.helpers.storage import Store
+    await ir.async_load(hass)
+    await Store(hass, 1, "access_manager.passwords").async_save({"passwords": {"x": "old-readable"}})
+    from datetime import timedelta
+    from unittest.mock import patch
+    from homeassistant.auth.providers import homeassistant as auth_ha
+    from homeassistant.exceptions import HomeAssistantError
+    from homeassistant.util import dt as dt_util
+    from custom_components.access_manager import users as users_module
+    from custom_components.access_manager.users import UserManager
+
+    def at(hours):
+        return SimpleNamespace(utcnow=lambda: now + timedelta(hours=hours))
+
+    async def login_works(username, password):
+        try:
+            await provider.async_validate_login(username, password)
+            return True
+        except HomeAssistantError:
+            return False
+
+    settings = RoleSettings(hass)
+    await settings.load()
+    await settings.set("visitors", None, default_duration=72)
+    assert settings.get("visitors")["default_duration"] == 72
+    with expect_error("Default duration"):
+        await settings.set("visitors", None, default_duration=0)
+
+    provider = auth_ha.async_get_provider(hass)
+    owner = await hass.auth.async_get_owner()
+    manager = UserManager(hass, bridge)
+    await manager.load()
+    now = dt_util.utcnow()
+    role = await bridge.save_role(None, "Visitors", {"sala": "read"}, {})
+
+    # Created scheduled: real login, single role group, not active before the start.
+    ana_id = await manager.save(admin, None, name=" Ana  Silva ", username="Ana", password="pw-ana-123",
+                                role_id=role, starts_at=(now + timedelta(hours=1)).isoformat(),
+                                ends_at=(now + timedelta(hours=3)).isoformat())
+    ana = await hass.auth.async_get_user(ana_id)
+    assert ana.name == "Ana Silva" and [g.id for g in ana.groups] == [role] and not ana.is_active
+    assert await login_works("ana", "pw-ana-123"), "username is stored normalized"
+    listed = {u["id"]: u for u in await manager.users(admin.id)}
+    assert listed[ana_id]["status"] == "scheduled" and listed[ana_id]["username"] == "ana"
+    assert listed[admin.id]["self"]
+    # Passwords are never kept readable; a password set here is "temporary" until changed.
+    assert listed[ana_id]["temporary_password"] and not listed[ana_id]["must_change_password"]
+    assert not await manager.must_change(ana), "no forced change unless asked for"
+    store_text = json.dumps(manager._temporary)
+    assert "pw-ana-123" not in store_text, "only HA's hash is remembered, never the password"
+    registry = ir.async_get(hass)
+    issue = registry.async_get_issue("access_manager", "temporary_passwords")
+    assert issue and "Ana Silva" in issue.translation_placeholders["names"], "temporary passwords are listed in Repairs"
+
+    # The picture comes from the person linked to the user; floors come from HA's floor registry.
+    assert listed[ana_id]["picture"] is None and listed[ana_id]["person_id"] is None
+    assert listed[ana_id]["person_trackers"] == 0
+    hass.states.async_set("person.ana", "home", {"user_id": ana_id, "id": "ana", "entity_picture": "/api/image/serve/x/512x512",
+                                                 "device_trackers": ["device_tracker.ana_phone"]})
+    listed = {u["id"]: u for u in await manager.users(admin.id)}
+    assert listed[ana_id]["picture"] == "/api/image/serve/x/512x512" and listed[ana_id]["person_id"] == "ana"
+    assert listed[ana_id]["person_trackers"] == 1, "trackers on the person are counted"
+    hass.states.async_remove("person.ana")
+    from homeassistant.helpers import area_registry as area_reg, floor_registry as floor_reg
+    from custom_components.access_manager import _catalog
+    await floor_reg.async_load(hass)
+    ground = floor_reg.async_get(hass).async_create("Ground floor", icon="mdi:home-floor-0")
+    sala_area = area_reg.async_get(hass).async_get_area_by_name("Sala")
+    area_reg.async_get(hass).async_update(sala_area.id, floor_id=ground.floor_id, icon="mdi:sofa")
+    catalog = _catalog(hass)
+    assert catalog["floors"] == [{"id": ground.floor_id, "name": "Ground floor", "icon": "mdi:home-floor-0"}]
+    sala_row = {a["name"]: a for a in catalog["areas"]}["Sala"]
+    assert sala_row["floor_id"] == ground.floor_id and sala_row["icon"] == "mdi:sofa", "rooms carry their HA icon"
+
+    with expect_error("already used"):
+        await manager.save(admin, None, name="Other", username="ana", password="xxxxxxxx", role_id=role)
+
+    # Window start enables; end disables and revokes her tokens; re-enabling outside is undone.
+    with patch.object(users_module, "dt_util", at(2)):
+        await manager.reconcile()
+    assert ana.is_active
+    token = await hass.auth.async_create_refresh_token(ana, "https://example.com/")
+    with patch.object(users_module, "dt_util", at(4)):
+        await manager.reconcile()
+        assert not ana.is_active and hass.auth.async_get_refresh_token(token.id) is None
+        await hass.auth.async_update_user(ana, is_active=True)  # As from HA's own user settings.
+        await hass.async_block_till_done()
+        assert not ana.is_active, "activation outside the window is undone"
+        assert {u["id"]: u for u in await manager.users(admin.id)}[ana_id]["status"] == "expired"
+
+    # Windows survive a reload.
+    again = UserManager(hass, bridge)
+    await again.load()
+    assert {u["id"]: u for u in await again.users(admin.id)}[ana_id]["ends_at"] == listed[ana_id]["ends_at"]
+    again.stop()
+
+    # No window: plain enable/disable. Disabling inside HA is followed, not overridden.
+    await manager.save(admin, ana_id, name="Ana", username="ana", role_id=role)
+    assert ana.is_active
+    await manager.save(admin, ana_id, name="Ana", username="ana", role_id=role, enabled=False)
+    assert not ana.is_active
+
+    # A reset with "ask for a new password": forced change until they choose their own.
+    await manager.save(admin, ana_id, name="Ana", username="ana", password="admin-pw-1", admin=True)
+    assert ana.is_admin and await login_works("ana", "admin-pw-1")
+    await manager.save(admin, ana_id, name="Ana", username="ana2", password="pw-33333", role_id=role, require_change=True)
+    assert not ana.is_admin and await login_works("ana2", "pw-33333") and not await login_works("ana", "pw-33333")
+    assert await manager.must_change(ana), "the user must choose a new password"
+    # First sign-in: they choose their own without typing the temporary one again, within the rules.
+    with expect_error("at least 8"):
+        await manager.save(admin, ana_id, name="Ana", username="ana2", password="short", role_id=role)
+    for bad, text in (("short", "at least 8"), ("        ", "only spaces"), ("pw-33333", "different from the temporary")):
+        with expect_error(text):
+            await manager.set_own_password(ana, bad)
+    await provider.async_change_username(_credential_of(ana), "longname1")
+    await manager._mark_temporary(ana.id, "longname1", True)
+    with expect_error("username"):
+        await manager.set_own_password(ana, "LongName1")
+    await manager.set_own_password(ana, "changed-in-profile")
+    assert await login_works("longname1", "changed-in-profile") and not await login_works("longname1", "pw-33333")
+    assert not await manager.must_change(ana), "after their own change, nothing is asked"
+    with expect_error("profile page"):
+        await manager.set_own_password(ana, "another-one-9")  # Only while still on the temporary one.
+    await provider.async_change_username(_credential_of(ana), "ana2")
+    assert ana_id not in manager._temporary
+    assert await manager.refresh_temporary() == [] and registry.async_get_issue("access_manager", "temporary_passwords") is None
+    # The old readable-password file is gone.
+    assert await Store(hass, 1, "access_manager.passwords").async_load() is None
+
+    # Guards: the owner and the caller cannot be locked out or deleted from here.
+    with expect_error("cannot disable"):
+        await manager.save(admin, owner.id, name="Owner", enabled=False, admin=True)
+    with expect_error("cannot disable"):
+        await manager.save(admin, admin.id, name="Admin", admin=True, ends_at=(now + timedelta(hours=1)).isoformat())
+    with expect_error("own administrator"):
+        await manager.save(admin, admin.id, name="Admin", admin=False)
+    with expect_error("cannot delete"):
+        await manager.delete(admin, admin.id)
+    with expect_error("must end after"):
+        await manager.save(admin, ana_id, name="Ana", role_id=role, starts_at=now.isoformat(), ends_at=now.isoformat())
+
+    # Delete removes the user and their login.
+    await manager.delete(admin, ana_id)
+    await hass.async_block_till_done()
+    assert await hass.auth.async_get_user(ana_id) is None and not await login_works("ana2", "changed-in-profile")
+    assert ana_id not in manager._temporary and ana_id not in manager._windows
+    manager.stop()
+    await bridge.delete_role(role)
+
+
+async def main():
+    with TemporaryDirectory() as directory:
+        hass = HomeAssistant(directory)
+        hass.config_entries = config_entries.ConfigEntries(hass, {})
+        await hass.config_entries.async_initialize()
+        await ar.async_load(hass)
+        dr.async_setup(hass) if hasattr(dr, "async_setup") else None
+        await dr.async_load(hass)
+        await er.async_load(hass)
+        hass.auth = await auth_manager_from_config(hass, [{"type": "homeassistant"}], [])
+        try:
+            entry = await add_entry(hass)
+            areas, devices, entities = ar.async_get(hass), dr.async_get(hass), er.async_get(hass)
+            for area_name in ("Sala", "Suite"):
+                area = areas.async_create(area_name)
+                device = devices.async_get_or_create(config_entry_id=entry.entry_id, identifiers={("demo", area.id)})
+                devices.async_update_device(device.id, area_id=area.id)
+                entities.async_get_or_create("light", "demo", area.id, device_id=device.id, config_entry=entry)
+            entities.async_get_or_create("sensor", "demo", "loose", config_entry=entry)
+            sala = entities.async_get_entity_id("light", "demo", "sala")
+            suite = entities.async_get_entity_id("light", "demo", "suite")
+            loose = entities.async_get_entity_id("sensor", "demo", "loose")
+
+            await hass.auth.async_create_user("Owner", group_ids=["system-admin"])  # first user is the owner
+            guest = await hass.auth.async_create_user("Guest", group_ids=[FULL_ACCESS])
+            assert not guest.is_owner
+            admin = await hass.auth.async_create_user("Admin", group_ids=["system-admin"])
+            bridge = AuthBridge(hass)
+            assert guest.permissions.check_entity(suite, "read"), "Users group should start with full access"
+
+            role_id = await bridge.save_role(None, "Guest access", {"sala": "control"}, {loose: "read"})
+            assert role_id == "guest-access"
+            await bridge.assign(guest.id, role_id)
+            perms = guest.permissions
+            assert perms.check_entity(sala, "control")
+            assert not perms.check_entity(suite, "read"), "Hidden area leaked"
+            assert perms.check_entity(loose, "read") and not perms.check_entity(loose, "control")
+
+            # Registry lists: guest learns nothing about the hidden room; admin sees everything.
+            for handler in (ws_areas.websocket_list_areas, ws_devices.websocket_list_devices,
+                            ws_entities.websocket_list_entities, ws_entities.websocket_list_entities_for_display):
+                websocket_api.async_register_command(hass, handler)
+            everything = registry_view(hass, admin)
+            patcher = CommandPatcher(hass)
+            assert len(registry_filter.install(patcher)) == 4
+            sala_device = entities.async_get(sala).device_id
+            assert registry_view(hass, guest) == ({"sala"}, {sala_device}, {sala, loose}, {sala, loose}), registry_view(hass, guest)
+            assert registry_view(hass, admin) == everything and "suite" in everything[0] and suite in everything[2]
+            patcher.restore()
+            assert registry_view(hass, guest) == everything, "originals not restored"
+
+            # Pages, Activity and notifications per role.
+            for entity_id in (sala, suite, loose):
+                hass.states.async_set(entity_id, "on")
+            panels = {key: {"url_path": key} for key in
+                      ("home", "lovelace", "logbook", "history", "media-browser", "profile", "notfound", "config")}
+            fake(hass, "get_panels", panels)
+            hass.data["frontend_panels"] = {key: SimpleNamespace(
+                require_admin=key == "config", sidebar_icon=None,
+                sidebar_title=None if key in ("lovelace", "notfound", "profile") else key) for key in panels}
+            assert [p["url_path"] for p in guards.page_catalog(hass)] == [
+                "home", "logbook", "lovelace", "history", "media-browser"], guards.page_catalog(hass)
+            logbook_seen = fake(hass, "logbook/get_events", ["event"])
+            fake(hass, "history/history_during_period", {})
+            fake(hass, "media_source/browse_media", {})
+            fake(hass, "conversation/process", {"response": "ok"})
+            fake(hass, "assist_pipeline/run", None)
+            fake(hass, "render_template", None)
+            fake(hass, "subscribe_condition", None)
+            from homeassistant.components import search as ha_search
+            websocket_api.async_register_command(hass, ha_search.websocket_search_related)
+            def related(user, item_type, item_id):
+                # Fields as HA's schema delivers them (coerced enum, default filled in).
+                return send(hass, "search/related", user, item_type=ha_search.ItemType(item_type),
+                            item_id=item_id, include_disabled_entities=False)[0]
+            from homeassistant.components import persistent_notification as pn
+            websocket_api.async_register_command(hass, pn.websocket_subscribe_notifications)
+            websocket_api.async_register_command(hass, pn.websocket_get_notifications)
+            app = web.Application()
+            async def ok(request):
+                return web.Response(text="ok")
+            app.router.add_get("/api/logbook", ok)
+            app.router.add_get("/api/events", ok)
+            app.router.add_get("/api/history/period", ok)
+            app.router.add_post("/api/conversation/process", ok)
+            hass.http = SimpleNamespace(app=app)
+            settings = RoleSettings(hass)
+            await settings.load()
+            from custom_components.access_manager import ws_my_access
+            hass.data["access_manager_settings"] = settings
+            websocket_api.async_register_command(hass, ws_my_access)
+            patcher = CommandPatcher(hass)
+            registry_filter.install(patcher)
+            wrapped = guards.install(patcher, settings)
+            assert {"get_panels", "logbook/get_events", "history/history_during_period", "media_source/browse_media",
+                    "persistent_notification/subscribe", "persistent_notification/get", "conversation/process",
+                    "assist_pipeline/run", "search/related", "render_template", "subscribe_condition"} <= set(wrapped), wrapped
+            assert "extract_from_target" not in patcher.missing, "optional commands HA lacks aren't reported"
+            # Templates and conditions read every entity's state: refused for restricted users only.
+            for command in ("render_template", "subscribe_condition"):
+                assert not send(hass, command, guest)[0]["success"], f"{command} must be refused for a guest"
+                assert send(hass, command, admin)[0]["success"], f"{command} must work for admins"
+            # search/related has no permission check in HA: hidden rooms and devices stay hidden.
+            full = related(admin, "area", "suite")["result"]
+            assert suite in full.get("entity", []) and full.get("device"), full
+            assert related(guest, "area", "suite")["result"] == {}, "hidden room leaked through search"
+            assert related(guest, "entity", suite)["result"] == {}
+            sala_related = related(guest, "area", "sala")["result"]
+            assert sala_related == {"device": [entities.async_get(sala).device_id], "entity": [sala]}, sala_related
+
+            async def rest(path, user):
+                route = next(r for res in app.router.resources() if res.canonical == path for r in res)
+                return await route._handler({"hass_user": user})
+
+            # No settings saved yet: every page and notifications stay (installing changes nothing).
+            assert set(send(hass, "get_panels", guest)[0]["result"]) == set(panels)
+            assert send(hass, "media_source/browse_media", guest)[0]["success"]
+            assert send(hass, "persistent_notification/get", guest)[0]["success"]
+            assert send(hass, "access_manager/my_access", guest)[0]["result"] == {
+                "history_data": True, "activity_data": True, "history_page": True, "activity_page": True,
+                "assist": True, "search": True, "edit_dashboard": True}
+            assert send(hass, "access_manager/my_access", admin)[0]["result"] is None
+            await settings.set(role_id, ["lovelace", "history"], False, activity_data=False)
+            # Internal routes (notfound) and admin-only panels are never removed by a role.
+            assert set(send(hass, "get_panels", guest)[0]["result"]) == {"lovelace", "history", "profile",
+                                                                       "notfound", "config"}
+            assert set(send(hass, "get_panels", admin)[0]["result"]) == set(panels)
+            for command in ("logbook/get_events", "media_source/browse_media"):
+                assert send(hass, command, guest, start_time="x")[0]["error"] == "unauthorized", command
+                assert send(hass, command, admin, start_time="x")[0]["success"], command
+            assert send(hass, "history/history_during_period", guest)[0]["success"]
+            # Device data without its sidebar page: popups keep history, the page is gone.
+            await settings.set(role_id, ["lovelace"], False)
+            assert "history" not in send(hass, "get_panels", guest)[0]["result"]
+            assert send(hass, "history/history_during_period", guest)[0]["success"]
+            assert send(hass, "access_manager/my_access", guest)[0]["result"] == {
+                "history_data": True, "activity_data": True, "history_page": False, "activity_page": False,
+                "assist": True, "search": True, "edit_dashboard": True}
+            # A page listed as allowed still disappears when its device data is off.
+            await settings.set(role_id, ["lovelace", "history"], False, history_data=False)
+            assert "history" not in send(hass, "get_panels", guest)[0]["result"]
+            assert send(hass, "access_manager/my_access", guest)[0]["result"]["history_page"] is False
+            # Activity allowed: HA's (unfiltered) logbook only ever receives what the guest can read.
+            await settings.set(role_id, ["lovelace", "logbook"], False, history_data=False)
+            assert send(hass, "logbook/get_events", guest, start_time="x")[0]["success"]
+            assert logbook_seen[-1]["entity_ids"] == sorted([loose, sala]), logbook_seen[-1]
+            count = len(logbook_seen)
+            assert send(hass, "logbook/get_events", guest, start_time="x", entity_ids=[suite])[0]["result"] == []
+            assert len(logbook_seen) == count, "hidden entity reached the logbook"
+            send(hass, "logbook/get_events", admin, start_time="x")
+            assert "entity_ids" not in logbook_seen[-1], "admin request was altered"
+            assert send(hass, "history/history_during_period", guest)[0]["error"] == "unauthorized"
+            # Notifications hidden for the role, untouched for admins.
+            pn.async_create(hass, "Suite door opened", "Alert", "n1")
+            reply = send(hass, "persistent_notification/subscribe", guest)
+            assert reply[0]["success"] and reply[1]["event"] == {"type": "current", "notifications": {}}, reply
+            assert send(hass, "persistent_notification/get", guest)[0]["result"] == []
+            reply = send(hass, "persistent_notification/subscribe", admin)
+            assert "n1" in json.dumps(reply), reply
+            # Dashboard menu: Assist and Search on by default, refusable per role; admins unaffected.
+            assert send(hass, "conversation/process", guest, text="hi")[0]["success"]
+            assert (await rest("/api/conversation/process", guest)).status == 200
+            await settings.set(role_id, ["lovelace", "logbook"], False, history_data=False,
+                               assist=False, search=False, edit_dashboard=False)
+            for command, fields in (("conversation/process", {"text": "hi"}), ("assist_pipeline/run", {}),
+                                    ("search/related", {"item_type": ha_search.ItemType("area"), "item_id": "sala",
+                                                       "include_disabled_entities": False})):
+                assert send(hass, command, guest, **fields)[0]["error"] == "unauthorized", command
+                assert send(hass, command, admin, **fields)[0]["success"], command
+            assert (await rest("/api/conversation/process", guest)).status == 403
+            assert (await rest("/api/conversation/process", admin)).status == 200
+            menu = send(hass, "access_manager/my_access", guest)[0]["result"]
+            assert (menu["assist"], menu["search"], menu["edit_dashboard"]) == (False, False, False), menu
+            await settings.set(role_id, ["lovelace", "logbook"], False, history_data=False)
+            # REST: the unfiltered logbook is refused to restricted users; history follows device history.
+            assert (await rest("/api/logbook", guest)).status == 403
+            assert (await rest("/api/events", guest)).status == 403, "event types hidden from restricted users"
+            assert (await rest("/api/events", admin)).status == 200
+            assert (await rest("/api/logbook", admin)).status == 200
+            assert (await rest("/api/history/period", guest)).status == 403
+            await settings.set(role_id, None, True)
+            assert (await rest("/api/history/period", guest)).status == 200
+            assert send(hass, "persistent_notification/get", guest)[0]["result"] != []
+            # Role settings survive a reload of their store.
+            await settings.set(role_id, ["lovelace"], False)
+            reloaded_settings = RoleSettings(hass)
+            await reloaded_settings.load()
+            assert reloaded_settings.get(role_id) == {"pages": ["lovelace"], "notifications": False,
+                                              "default_duration": None, "local_only": False, "limits": {},
+                                                      "history_data": True, "activity_data": True,
+                                                      "assist": True, "search": True, "edit_dashboard": True}
+            await settings.set(role_id, None, True)
+            # The panel's Hidden users list survives a reload and doesn't change anyone's access.
+            await settings.set_user_hidden(guest.id, True)
+            assert reloaded_settings.hidden_users == []
+            hidden_reload = RoleSettings(hass)
+            await hidden_reload.load()
+            assert hidden_reload.hidden_users == [guest.id]
+            assert hidden_reload.get(role_id)["pages"] is None
+            assert settings.for_user(guest) is not None
+            await settings.set_user_hidden(guest.id, False)
+            assert settings.hidden_users == []
+
+            # Edit while the user is "signed in": same User object, no restart.
+            await bridge.save_role(role_id, "Guest access", {"sala": "control", "suite": "read"}, {})
+            perms = guest.permissions
+            assert perms.check_entity(suite, "read") and not perms.check_entity(suite, "control")
+            assert not perms.check_entity(loose, "read")
+
+            # Moving a device out of a granted area revokes it after the registry event.
+            suite_device = devices.async_get(entities.async_get(suite).device_id)
+            devices.async_update_device(suite_device.id, area_id=None)
+            await bridge.invalidate()
+            assert not guest.permissions.check_entity(suite, "read"), "Area grant survived device move"
+
+            with expect_error("Administrators"):
+                await bridge.assign(admin.id, role_id)
+            with expect_error("Move this role's users"):
+                await bridge.delete_role(role_id)
+            with expect_error("Role not found"):
+                await bridge.save_role("system-users", "Users", {}, {})
+
+            listed = {user["name"]: user for user in await bridge.users()}
+            assert listed["Guest"]["role"] == role_id and listed["Admin"]["admin"]
+
+            # Persisted in HA's own format and reloaded by HA's own loader.
+            saved = hass.auth._store._data_to_save()
+            group = next(g for g in saved["groups"] if g["id"] == role_id)
+            assert group["policy"] == {"entities": {"area_ids": {"sala": True, "suite": {"read": True}}}}, group
+            await hass.auth._store._store.async_save(saved)
+            reloaded = await auth_manager_from_config(hass, [{"type": "homeassistant"}], [])
+            again = await reloaded.async_get_user(guest.id)
+            assert [g.id for g in again.groups] == [role_id] and again.groups[0].policy == group["policy"]
+
+            await bridge.assign(guest.id, FULL_ACCESS)
+            await bridge.delete_role(role_id)
+            assert role_id not in {r["id"] for r in bridge.roles()}
+            assert guest.permissions.check_entity(suite, "read")
+            await check_users(hass, bridge, admin)
+            await check_device_overrides(hass, bridge, entry, sala, suite)
+            await check_compat(hass)
+            await check_role_local(hass, bridge, admin)
+            await check_default_role(hass, bridge, admin)
+            await check_password_migration(hass, bridge)
+            await check_limits(hass, bridge, admin, sala)
+            await check_sign_in(hass, bridge, admin)
+            patcher.restore()
+            assert send(hass, "persistent_notification/get", guest)[0]["result"] != []
+            assert (await rest("/api/logbook", guest)).status == 200, "REST route not restored"
+            assert (await rest("/api/events", guest)).status == 200, "events route restored"
+            print("HA runtime: auth store, registries, registry-list filtering, pages, Activity, notifications, "
+                  "REST, live edits, admin guard, reload, users (CRUD, access windows, temporary passwords), version warning, device and entity exceptions, role local-only, default role, password migration, action limits, preview, extend, sign-in codes passed")
+        finally:
+            await hass.async_stop(force=True)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

@@ -1,0 +1,32 @@
+{
+  "domain": "access_manager",
+  "name": "Access Manager",
+  "after_dependencies": [
+    "assist_pipeline",
+    "conversation",
+    "energy",
+    "history",
+    "logbook",
+    "media_source",
+    "persistent_notification",
+    "search"
+  ],
+  "codeowners": [
+    "@amartins14"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "config",
+    "frontend",
+    "http",
+    "panel_custom",
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/amartins14/HA-Access-Manager",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/amartins14/HA-Access-Manager/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.11.3"
+}

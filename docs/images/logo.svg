@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Access Manager">
+  <title>Access Manager</title>
+  <path d="M128 16 L224 52 V120 C224 184 184 226 128 244 C72 226 32 184 32 120 V52 Z" fill="#18BCF2"/>
+  <path d="M128 16 L224 52 V120 C224 184 184 226 128 244 Z" fill="#0388D1"/>
+  <path d="M128 66 L190 120 H174 V186 H82 V120 H66 Z" fill="#FFFFFF"/>
+  <circle cx="128" cy="136" r="15" fill="#0388D1"/>
+  <path d="M121 142 H135 L140 170 H116 Z" fill="#0388D1"/>
+</svg>
