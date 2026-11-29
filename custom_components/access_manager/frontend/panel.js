@@ -41,6 +41,8 @@ const ICONS = {
   dash: 'M19,13H5V11H19V13Z',
   left: 'M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z',
   right: 'M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z',
+  // mdi:help-circle-outline: circle and "?" drawn together, so the "?" is always centred.
+  help: 'M11,18H13V16H11V18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,6A4,4 0 0,0 8,10H10A2,2 0 0,1 12,8A2,2 0 0,1 14,10C14,12 11,11.75 11,15H13C13,12.75 16,12.5 16,10A4,4 0 0,0 12,6Z',
   calendar: 'M19,19H5V8H19M16,1V3H8V1H6V3H5C3.89,3 3,3.89 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5C21,3.89 20.1,3 19,3H18V1M17,12H12V17H17V12Z',
   copy: 'M19,21H8V7H19M19,5H8A2,2 0 0,0 6,7V21A2,2 0 0,0 8,23H19A2,2 0 0,0 21,21V7A2,2 0 0,0 19,5M16,1H4A2,2 0 0,0 2,3V17H4V3H16V1Z',
 };
@@ -330,9 +332,13 @@ main.single>*{max-width:928px;margin-left:auto;margin-right:auto}
   .vgrid>.vroom{margin:0}
 }
 /* "?" next to a setting or section: the explanation shows on hover and in a popover on tap. */
-.help{position:relative;flex:none;display:inline-grid;place-items:center;width:18px;height:18px;padding:0;margin:0 0 0 6px;vertical-align:-3px;border-radius:50%;border:1px solid currentColor;background:none;color:var(--secondary-text-color);font:inherit;font-size:11px;font-weight:600;line-height:1;cursor:pointer;opacity:.8;text-transform:none;letter-spacing:0}
-.help::after{content:'';position:absolute;inset:-12px}
-.help:hover,.help:focus-visible{opacity:1;color:var(--primary-color);outline:none}
+.hl{display:inline-flex;align-items:center;gap:6px;max-width:100%;vertical-align:top}
+.hl>span{min-width:0}
+.help{position:relative;flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;margin:0;border:0;border-radius:50%;background:none;color:var(--secondary-text-color);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.help svg{display:block;width:18px;height:18px;fill:currentColor}
+.help::after{content:'';position:absolute;inset:-11px}
+.help:hover{color:var(--primary-color)}
+.help:focus-visible{color:var(--primary-color);outline:2px solid var(--primary-color);outline-offset:2px}
 .tip{position:fixed;z-index:12;pointer-events:none;width:min(300px,calc(100vw - 16px));box-sizing:border-box;background:var(--card-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.3);padding:12px 14px;font-size:14px;line-height:1.45}
 .card{background:var(--card-background-color);border-radius:var(--ha-card-border-radius,12px);border:1px solid var(--divider-color);margin:0 0 16px;overflow:hidden}
 .head{display:flex;gap:12px;align-items:flex-start;padding:16px 16px 12px}
@@ -610,6 +616,11 @@ class AccessManagerPanel extends HTMLElement {
       some ? el('small', {}, 'some') : null, svg(ICONS.down, 'caret'));
   }
 
+  // A label with its "?" after it, both centred on one line (the shared help-icon spec).
+  labelled(text, help, about) {
+    return help ? el('span', {class: 'hl'}, el('span', {}, text), this.help(help, about)) : text;
+  }
+
   // A small "?" that explains a setting or section. With a mouse it shows while hovered (and
   // while focused, for keyboards); clicking leaves nothing open. On touch screens a tap shows it
   // until the next tap anywhere or a scroll. It's drawn outside render(), so redraws close it.
@@ -633,7 +644,7 @@ class AccessManagerPanel extends HTMLElement {
         this._tip.off = () => { globalThis.removeEventListener?.('pointerdown', close, true); globalThis.removeEventListener?.('scroll', close, true); };
         setTimeout(() => { if (this._tip?.anchor === anchor) {
           globalThis.addEventListener?.('pointerdown', close, true); globalThis.addEventListener?.('scroll', close, true); } }, 0);
-      }}, '?');
+      }}, svg(ICONS.help));
   }
 
   showTip(anchor, text) {
@@ -706,8 +717,7 @@ class AccessManagerPanel extends HTMLElement {
       return [el('div', {class: 'scrim dim', onclick: () => this.dismiss(true)}),
         el('div', {class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': o.title},
           el('h2', {}, o.title),
-          el('p', {}, 'Scan with their phone’s camera, then tap Sign in.',
-            this.help('Works once. It opens in their phone’s browser, not the Home Assistant app.', 'the sign-in code')),
+          el('p', {}, this.labelled('Scan with their phone’s camera, then tap Sign in.', 'Works once. It opens in their phone’s browser, not the Home Assistant app.', 'the sign-in code')),
           o.error ? el('p', {class: 'warn'}, o.error)
             : o.url ? [el('img', {class: `qr${left ? '' : ' expired'}`, src: qrImage(o.url), alt: `Sign-in code for ${o.name}`}),
               el('div', {class: 'qrinfo', id: 'qr-left', role: 'timer'}, left ? `Expires in ${left} s` : 'Expired'),
@@ -953,7 +963,7 @@ class AccessManagerPanel extends HTMLElement {
   // A card's title, with its explanation behind "?"; `sub` is for short facts that change (counts).
   cardHead(title, help, extra, sub) {
     return el('div', {class: 'chead'},
-      el('div', {class: 'grow'}, el('div', {class: 'ctitle'}, title, this.help(help, title)), sub ? el('div', {class: 'sub'}, sub) : null), extra);
+      el('div', {class: 'grow'}, el('div', {class: 'ctitle'}, this.labelled(title, help, title)), sub ? el('div', {class: 'sub'}, sub) : null), extra);
   }
 
   renderUsers() {
@@ -997,8 +1007,7 @@ class AccessManagerPanel extends HTMLElement {
       hidden.length ? el('section', {class: 'card'},
         el('div', {class: 'head clickable', role: 'button', tabindex: '0', 'aria-expanded': String(!!open), onclick: toggle,
           onkeydown: e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle())},
-          el('div', {class: 'grow'}, el('div', {class: 'ctitle'}, `Hidden users (${hidden.length})`,
-            this.help('Accounts you moved out of the way, such as add-on users. Their access stays the same.', 'Hidden users'))),
+          el('div', {class: 'grow'}, el('div', {class: 'ctitle'}, this.labelled(`Hidden users (${hidden.length})`, 'Accounts you moved out of the way, such as add-on users. Their access stays the same.', 'Hidden users'))),
           svg(open ? ICONS.up : ICONS.down, 'chev')),
         open ? hidden.map(personRow) : null) : null),
       el('div', {class: 'colw'}, ending,
@@ -1017,8 +1026,7 @@ class AccessManagerPanel extends HTMLElement {
     const people = this.data.users.filter(user => user.temporary_password);
     if (!people.length) return null;
     return el('div', {class: 'notice', role: 'status'},
-      el('div', {class: 'title'}, `${plural(people.length, 'person', 'people')} still ${people.length === 1 ? 'uses' : 'use'} a temporary password`,
-        this.help('Anyone who saw it can sign in as them. Open a person to reset it, or ask them to choose their own.', 'temporary passwords')),
+      el('div', {class: 'title'}, this.labelled(`${plural(people.length, 'person', 'people')} still ${people.length === 1 ? 'uses' : 'use'} a temporary password`, 'Anyone who saw it can sign in as them. Open a person to reset it, or ask them to choose their own.', 'temporary passwords')),
       el('div', {class: 'sub'}, people.map(user => user.name).join(', ')));
   }
 
@@ -1110,8 +1118,7 @@ class AccessManagerPanel extends HTMLElement {
       'Their HA app asks them to choose their own password before going on.');
     if (draft.changePassword) {
       password = [el('div', {class: 'fields'}, el('div', {},
-        el('label', {class: 'field', for: 'u-password'}, draft.id ? 'New password' : 'Password',
-          this.help('Shown once after saving, so you can send it. Access doesn’t keep it.', 'the password')),
+        el('label', {class: 'field', for: 'u-password'}, this.labelled(draft.id ? 'New password' : 'Password', 'Shown once after saving, so you can send it. Access doesn’t keep it.', 'the password')),
         el('div', {class: 'pw'},
           el('input', {type: draft.admin ? 'password' : 'text', id: 'u-password', value: draft.password,
             autocomplete: 'new-password', class: draft.admin ? '' : 'secret',
@@ -1158,8 +1165,7 @@ class AccessManagerPanel extends HTMLElement {
             if (hours && !locked) this.applyDuration(draft, hours);
             refresh();
           }, {label: 'Role', wide: true}),
-          draft.mixed ? el('div', {class: 'sub', style: 'margin-top:6px'}, 'In several groups now',
-            this.help('Saving gives them only the role picked here.', 'several groups')) : null)),
+          draft.mixed ? el('div', {class: 'sub', style: 'margin-top:6px'}, this.labelled('In several groups now', 'Saving gives them only the role picked here.', 'several groups')) : null)),
         this.toggleRow('Administrator', locked ? 'Can’t be changed for the owner or yourself' : null,
           draft.admin, on => { draft.admin = on; if (on && draft.changePassword) draft.password = ''; refresh(); }, locked,
           false, '', null, 'Full access to everything, including settings.'),
@@ -1316,8 +1322,7 @@ class AccessManagerPanel extends HTMLElement {
         el('button', {class: 'btn primary', onclick: () => this.edit(null)}, svg(ICONS.plus), 'New role')),
       el('section', {class: 'card'},
         el('div', {class: 'row'},
-          el('div', {class: 'grow'}, el('div', {class: 'title'}, 'New users get',
-            this.help('The role for users added here or in Settings → People. Administrators keep full access.', 'New users get'))),
+          el('div', {class: 'grow'}, el('div', {class: 'title'}, this.labelled('New users get', 'The role for users added here or in Settings → People. Administrators keep full access.', 'New users get'))),
           this.dropdown(this.defaultRole(), options, roleId => this.setDefaultRole(roleId),
             {label: 'Role for new users', disabled: this.busy}))),
       el('section', {class: 'card'},
@@ -1592,8 +1597,7 @@ class AccessManagerPanel extends HTMLElement {
     const roomRow = area => {
       const inRoom = devicesIn(area.id), loose = looseIn(area.id);
       const newDevices = el('div', {class: 'vrow'},
-        el('div', {class: 'grow'}, el('div', {class: 'vname'}, 'New devices',
-          this.help(`What devices added to ${area.name} later get. Changing it leaves the devices already there as they are.`, 'New devices'))),
+        el('div', {class: 'grow'}, el('div', {class: 'vname'}, this.labelled('New devices', `What devices added to ${area.name} later get. Changing it leaves the devices already there as they are.`, 'New devices'))),
         newDevicesButton([area], `New devices in ${area.name}`),
         el('span', {class: 'chev-space'}));
       const items = draft.openRooms.has(area.id) ? [...inRoom.map(d => deviceRow(d)), ...loose.map(e => entityRow(e))] : null;
@@ -1622,7 +1626,7 @@ class AccessManagerPanel extends HTMLElement {
     const allPages = on => { this.data.pages.forEach(page => this.setPage(draft, page.url_path, on)); refresh(); };
 
     const notice = draft.editable ? null : el('div', {class: 'notice'},
-      'Read-only here', this.help('This role has rules the editor can’t show, made outside Access Manager.', 'read-only roles'));
+      this.labelled('Read-only here', 'This role has rules the editor can’t show, made outside Access Manager.', 'read-only roles'));
     const nameInput = el('input', {type: 'text', id: 'role-name', value: draft.name, maxlength: '40', placeholder: 'For example: Guest',
       oninput: event => {
         draft.name = event.target.value;
@@ -1684,8 +1688,7 @@ class AccessManagerPanel extends HTMLElement {
           false, '', null, 'Every member can only sign in from your home network. Turning it off gives each their own setting back.')),
       draft.id ? el('section', {class: 'card'},
         el('div', {class: 'danger-zone'},
-          el('div', {class: 'grow'}, el('div', {class: 'title'}, 'Duplicate',
-            this.help('Starts a new role from this one, with your unsaved changes.', 'Duplicate'))),
+          el('div', {class: 'grow'}, el('div', {class: 'title'}, this.labelled('Duplicate', 'Starts a new role from this one, with your unsaved changes.', 'Duplicate'))),
           el('button', {class: 'btn', disabled: this.busy, onclick: () => this.duplicate(draft)}, svg(ICONS.copy), 'Duplicate')),
         el('div', {class: 'danger-zone', style: 'border-top:1px solid var(--divider-color)'},
           el('div', {class: 'grow'}, el('div', {class: 'title'}, 'Delete'),
@@ -1725,7 +1728,7 @@ class AccessManagerPanel extends HTMLElement {
     const id = `t${Math.random().toString(36).slice(2)}`;
     return el('div', {class: `row ${extraClass}`.trim()},
       icon ? el('div', {class: 'vicon'}, this.haIcon(icon)) : null,
-      el('label', {class: 'grow', for: id}, el('div', {class: 'title'}, title, this.help(help, title)),
+      el('label', {class: 'grow', for: id}, el('div', {class: 'title'}, this.labelled(title, help, title)),
         sub ? el('div', {class: `sub${warn ? ' warn' : ''}`}, sub) : null),
       el('input', {type: 'checkbox', role: 'switch', class: 'switch', id, checked, disabled,
         onchange: e => onChange(e.target.checked)}));

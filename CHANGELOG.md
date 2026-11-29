@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.1
+
+- The **?** icons line up with their labels and the **?** sits centred in its circle: it is now
+  Home Assistant's own help icon, the same in all four apps.
+
 ## 0.12.0
 
 - Wider screens use two columns: People next to Administrators and Access ending soon, rooms in
