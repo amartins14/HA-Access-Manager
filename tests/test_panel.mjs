@@ -615,3 +615,34 @@ const historyText = texts(panel.shadowRoot);
 assert.ok(historyText.includes('Changed Gil') && historyText.includes('Role: Guest → Kids'), 'history entries');
 assert.ok(historyText.some(t => t.startsWith('Until ') && t.length > 6), 'dated change shown with its date');
 console.log('Panel: action limits, role preview, ending-soon extensions and history');
+
+// Explanations sit behind "?": the text is in the button's title (hover), and a tap opens it.
+const nodes = node => typeof node === 'string' || !node ? [] : [node, ...(node.children || []).flatMap(nodes)];
+FakeNode.prototype.remove = function () { panel.shadowRoot.children = panel.shadowRoot.children.filter(c => c !== this); };
+panel.tab = 'users';
+panel.data.users.push({id: 'a', name: 'Ana', username: 'ana', admin: true, owner: true, active: true});
+panel.render();
+const helpButton = nodes(panel.shadowRoot).find(n => n.attrs?.['aria-label'] === 'About Administrators');
+assert.ok(helpButton, 'Administrators has a "?"');
+const TIP = 'Full access to everything, including settings.';
+assert.equal(helpButton.attrs.title, undefined, 'no plain browser tooltip');
+assert.equal(helpButton.attrs['aria-description'], TIP, 'screen readers get the text');
+assert.ok(!texts(panel.shadowRoot).includes(TIP), 'not shown as text until asked');
+const ev = type => ({pointerType: type, preventDefault() {}, stopPropagation() {}, currentTarget: helpButton});
+helpButton.on.pointerenter(ev('mouse'));
+assert.ok(texts(panel.shadowRoot).includes(TIP), 'hover shows it');
+helpButton.on.pointerdown(ev('mouse')); helpButton.on.click(ev('mouse'));
+assert.ok(texts(panel.shadowRoot).includes(TIP), 'a click changes nothing while hovering');
+helpButton.on.pointerleave(ev('mouse'));
+assert.equal(panel._tip, null, 'leaving closes it, so nothing sticks after a click');
+assert.ok(!texts(panel.shadowRoot).includes(TIP), 'and it is gone from the page');
+helpButton.on.pointerdown(ev('touch')); helpButton.on.click(ev('touch'));
+assert.ok(texts(panel.shadowRoot).includes(TIP), 'a tap shows it on touch screens');
+panel.hideTip(); // what the next tap anywhere or a scroll does
+assert.equal(panel._tip, null);
+panel.edit(panel.data.roles[0]);
+panel.editing.tab = 'features';
+panel.render();
+assert.ok(nodes(panel.shadowRoot).some(n => n.attrs?.class === 'cols'), 'Features and Limits side by side on wide screens');
+assert.ok(!texts(panel.shadowRoot).includes('Search button and related-items lookup'), 'feature explanations moved behind "?"');
+console.log('Panel: "?" help and two-column layouts');

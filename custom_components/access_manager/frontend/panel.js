@@ -296,9 +296,9 @@ function randomPassword() {
 const css = `
 :host{display:block;min-height:100%;background:var(--primary-background-color);color:var(--primary-text-color);font-family:var(--paper-font-body1_-_font-family,Roboto,sans-serif)}
 .top{position:sticky;top:0;z-index:2;background:var(--app-header-background-color,var(--primary-background-color));color:var(--app-header-text-color,var(--primary-text-color));border-bottom:1px solid var(--divider-color)}
-.bar{display:flex;align-items:center;gap:8px;height:56px;padding:0 12px;max-width:960px;margin:0 auto;box-sizing:border-box}
+.bar{display:flex;align-items:center;gap:8px;height:56px;padding:0 12px;max-width:1200px;margin:0 auto;box-sizing:border-box}
 .bar h1{font-size:20px;font-weight:400;margin:0 0 0 4px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tabs{display:flex;max-width:960px;margin:0 auto;padding:0 8px;box-sizing:border-box;overflow-x:auto;scrollbar-width:none}
+.tabs{display:flex;max-width:1200px;margin:0 auto;padding:0 8px;box-sizing:border-box;overflow-x:auto;scrollbar-width:none}
 .tabs::-webkit-scrollbar{display:none}
 .tabs button{flex:none}
 .limit{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 16px 12px 16px}
@@ -312,7 +312,28 @@ const css = `
 
 .tabs button{border:0;background:none;color:var(--secondary-text-color);font:inherit;font-weight:500;padding:12px 16px;cursor:pointer;border-bottom:2px solid transparent;min-height:48px}
 .tabs button[aria-selected=true]{color:var(--primary-color);border-bottom-color:var(--primary-color)}
-main{max-width:960px;margin:0 auto;padding:16px 16px 64px;box-sizing:border-box}
+main{max-width:1200px;margin:0 auto;padding:16px 16px 64px;box-sizing:border-box;container-type:inline-size}
+main.single>*{max-width:928px;margin-left:auto;margin-right:auto}
+/* Two columns when there's room (single on phones): each .colw is a column; on narrow screens its
+   cards join the page's single column in source order, and .first moves a card to the top. */
+.cols{display:flex;flex-direction:column}
+.cols>.colw{display:contents}
+.cols .first{order:-1}
+.tgrid,.vgrid{display:block}
+@container (min-width:880px){
+  .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 16px;align-items:start}
+  .cols>.colw{display:block;min-width:0}
+  .cols .first{order:0}
+  .tgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:8px}
+  .tgrid>.row{border-top:1px solid var(--divider-color)}
+  .vgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:0 12px 8px;align-items:start}
+  .vgrid>.vroom{margin:0}
+}
+/* "?" next to a setting or section: the explanation shows on hover and in a popover on tap. */
+.help{position:relative;flex:none;display:inline-grid;place-items:center;width:18px;height:18px;padding:0;margin:0 0 0 6px;vertical-align:-3px;border-radius:50%;border:1px solid currentColor;background:none;color:var(--secondary-text-color);font:inherit;font-size:11px;font-weight:600;line-height:1;cursor:pointer;opacity:.8;text-transform:none;letter-spacing:0}
+.help::after{content:'';position:absolute;inset:-12px}
+.help:hover,.help:focus-visible{opacity:1;color:var(--primary-color);outline:none}
+.tip{position:fixed;z-index:12;pointer-events:none;width:min(300px,calc(100vw - 16px));box-sizing:border-box;background:var(--card-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.3);padding:12px 14px;font-size:14px;line-height:1.45}
 .card{background:var(--card-background-color);border-radius:var(--ha-card-border-radius,12px);border:1px solid var(--divider-color);margin:0 0 16px;overflow:hidden}
 .head{display:flex;gap:12px;align-items:flex-start;padding:16px 16px 12px}
 .head h2{font-size:17px;font-weight:500;margin:2px 0 4px}
@@ -576,9 +597,9 @@ class AccessManagerPanel extends HTMLElement {
     const icons = {none: ICONS.eyeOff, read: ICONS.eye, control: ICONS.control};
     const text = mixed ? 'Mixed' : names[value];
     const options = [
-      {value: 'none', label: 'Hidden', sub: 'Doesn’t exist for this role'},
-      {value: 'read', label: 'See', sub: 'Shown, but can’t be operated'},
-      {value: 'control', label: 'Control', sub: 'Shown and usable'},
+      {value: 'none', label: 'Hidden'},
+      {value: 'read', label: 'See'},
+      {value: 'control', label: 'Control'},
     ];
     const current = some || mixed ? null : value;
     const described = `${label}: ${text}${some ? ' for some of it' : ''}`;
@@ -587,6 +608,53 @@ class AccessManagerPanel extends HTMLElement {
       onclick: event => { event.stopPropagation(); this.openMenu(event.currentTarget, options, current, onPick, label); }},
       mixed ? null : svg(icons[value]), prefix ? el('span', {class: 'pre'}, prefix) : null, el('span', {}, text),
       some ? el('small', {}, 'some') : null, svg(ICONS.down, 'caret'));
+  }
+
+  // A small "?" that explains a setting or section. With a mouse it shows while hovered (and
+  // while focused, for keyboards); clicking leaves nothing open. On touch screens a tap shows it
+  // until the next tap anywhere or a scroll. It's drawn outside render(), so redraws close it.
+  help(text, about = 'this') {
+    if (!text) return null;
+    return el('button', {type: 'button', class: 'help', 'aria-label': `About ${about}`, 'aria-description': text,
+      onpointerenter: event => { if (event.pointerType === 'mouse') this.showTip(event.currentTarget, text); },
+      onpointerleave: event => { if (event.pointerType === 'mouse') this.hideTip(); },
+      onfocus: event => { if (!this._tipTouch) this.showTip(event.currentTarget, text); },
+      onblur: () => { if (!this._tipTouch) this.hideTip(); },
+      onpointerdown: event => { this._tipTouch = event.pointerType !== 'mouse'; },
+      onclick: event => {
+        event.preventDefault(); event.stopPropagation();
+        if (!this._tipTouch) return;
+        const anchor = event.currentTarget;
+        if (this._tip?.anchor === anchor) { this.hideTip(); return; }
+        this.showTip(anchor, text);
+        // Closed by the next tap anywhere or a scroll.
+        // A tap on the same "?" is left to its click, which closes it.
+        const close = event => { if (!event?.composedPath?.().includes(anchor)) this.hideTip(); };
+        this._tip.off = () => { globalThis.removeEventListener?.('pointerdown', close, true); globalThis.removeEventListener?.('scroll', close, true); };
+        setTimeout(() => { if (this._tip?.anchor === anchor) {
+          globalThis.addEventListener?.('pointerdown', close, true); globalThis.addEventListener?.('scroll', close, true); } }, 0);
+      }}, '?');
+  }
+
+  showTip(anchor, text) {
+    this.hideTip();
+    const r = anchor.getBoundingClientRect?.() || {left: 16, bottom: 80, top: 80};
+    const room = typeof innerWidth === 'undefined' ? 320 : innerWidth;
+    const width = Math.min(300, room - 16);
+    const left = Math.max(8, Math.min(r.left - 12, room - width - 8));
+    const below = typeof innerHeight === 'undefined' || r.bottom < innerHeight * 0.6;
+    const node = el('div', {class: 'tip', role: 'tooltip',
+      style: `left:${left}px;` + (below ? `top:${r.bottom + 8}px` : `bottom:${innerHeight - r.top + 8}px`)}, text);
+    this.shadowRoot.append(node);
+    this._tip = {anchor, node};
+  }
+
+  hideTip() {
+    const tip = this._tip;
+    if (!tip) return;
+    this._tip = null;
+    tip.off?.();
+    tip.node.remove?.();
   }
 
   // A themed date-and-time picker for a local "YYYY-MM-DDTHH:MM" value ('' = empty).
@@ -638,7 +706,8 @@ class AccessManagerPanel extends HTMLElement {
       return [el('div', {class: 'scrim dim', onclick: () => this.dismiss(true)}),
         el('div', {class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': o.title},
           el('h2', {}, o.title),
-          el('p', {}, 'Scan with their phone’s camera, then tap Sign in on their phone. Works once; it opens in their browser, not the HA app.'),
+          el('p', {}, 'Scan with their phone’s camera, then tap Sign in.',
+            this.help('Works once. It opens in their phone’s browser, not the Home Assistant app.', 'the sign-in code')),
           o.error ? el('p', {class: 'warn'}, o.error)
             : o.url ? [el('img', {class: `qr${left ? '' : ' expired'}`, src: qrImage(o.url), alt: `Sign-in code for ${o.name}`}),
               el('div', {class: 'qrinfo', id: 'qr-left', role: 'timer'}, left ? `Expires in ${left} s` : 'Expired'),
@@ -838,7 +907,9 @@ class AccessManagerPanel extends HTMLElement {
       el('div', {class: 'sub'}, compat.message || `Home Assistant ${compat.ha_version}; tested on ${compat.tested.join(' and ')}.`)) : null;
     const body = !this.data ? null : user ? this.renderUserEditor() : editing ? this.renderEditor()
       : this.tab === 'users' ? this.renderUsers() : this.tab === 'history' ? this.renderHistory() : this.renderRoles();
-    this.shadowRoot.replaceChildren(el('style', {}, css), top, el('main', {}, warning, status, body),
+    const wide = !!this.data && (user ? user.tab === 'access' : editing || this.tab === 'users');
+    this.hideTip();
+    this.shadowRoot.replaceChildren(el('style', {}, css), top, el('main', {class: wide ? '' : 'single'}, warning, status, body),
       ...[this.renderOverlay()].flat().filter(Boolean));
   }
 
@@ -879,9 +950,10 @@ class AccessManagerPanel extends HTMLElement {
     return el('ha-icon', {icon: name || fallback});
   }
 
-  cardHead(title, hint, extra) {
+  // A card's title, with its explanation behind "?"; `sub` is for short facts that change (counts).
+  cardHead(title, help, extra, sub) {
     return el('div', {class: 'chead'},
-      el('div', {class: 'grow'}, el('div', {class: 'ctitle'}, title), hint ? el('div', {class: 'sub'}, hint) : null), extra);
+      el('div', {class: 'grow'}, el('div', {class: 'ctitle'}, title, this.help(help, title)), sub ? el('div', {class: 'sub'}, sub) : null), extra);
   }
 
   renderUsers() {
@@ -895,7 +967,7 @@ class AccessManagerPanel extends HTMLElement {
     const personRow = user => {
       const isHidden = hiddenIds.has(user.id);
       // The row only names the role; it's changed in the user's editor (Access tab), where saving asks first.
-      const sub = user.role === 'mixed' ? 'In several groups; open them to pick one role' : '';
+      const sub = user.role === 'mixed' ? 'In several groups' : '';
       const label = isHidden ? `Show ${user.name} in People` : `Move ${user.name} to Hidden users`;
       const stop = event => event.stopPropagation();  // The hide button inside a row doesn't open the user.
       return el('div', {class: 'row person clickable', tabindex: '0', role: 'button', 'aria-label': `Edit ${user.name}`,
@@ -912,11 +984,12 @@ class AccessManagerPanel extends HTMLElement {
     };
     const open = this.hiddenOpen;
     const toggle = () => { this.hiddenOpen = !this.hiddenOpen; this.render(); };
+    const ending = this.endingNotice();
     return [
       this.temporaryNotice(),
-      this.endingNotice(),
       el('div', {class: 'listhead end'},
         el('button', {class: 'btn primary', onclick: () => this.editUser(null)}, svg(ICONS.plus), 'New user')),
+      el('div', {class: 'cols'}, el('div', {class: 'colw'},
       el('section', {class: 'card'},
         this.cardHead('People'),
         people.length ? people.map(personRow) : el('div', {class: 'empty'},
@@ -924,17 +997,18 @@ class AccessManagerPanel extends HTMLElement {
       hidden.length ? el('section', {class: 'card'},
         el('div', {class: 'head clickable', role: 'button', tabindex: '0', 'aria-expanded': String(!!open), onclick: toggle,
           onkeydown: e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle())},
-          el('div', {class: 'grow', title: 'Accounts you moved out of the way, such as add-on users. Their access stays the same.'},
-            el('h2', {}, `Hidden users (${hidden.length})`)),
+          el('div', {class: 'grow'}, el('div', {class: 'ctitle'}, `Hidden users (${hidden.length})`,
+            this.help('Accounts you moved out of the way, such as add-on users. Their access stays the same.', 'Hidden users'))),
           svg(open ? ICONS.up : ICONS.down, 'chev')),
-        open ? hidden.map(personRow) : null) : null,
+        open ? hidden.map(personRow) : null) : null),
+      el('div', {class: 'colw'}, ending,
       admins.length ? el('section', {class: 'card'},
-        this.cardHead('Administrators', 'Full access to everything'),
+        this.cardHead('Administrators', 'Full access to everything, including settings.'),
         admins.map(user => el('div', {class: 'row clickable nowrap', tabindex: '0', role: 'button', 'aria-label': `Edit ${user.name}`,
           onclick: () => this.editUser(user), onkeydown: e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), this.editUser(user))},
           avatar(user),
           el('div', {class: 'grow'}, el('div', {class: 'title'}, user.self ? `${user.name} (you)` : user.name), this.userChips(user)),
-          el('span', {class: 'badge'}, user.owner ? 'Owner' : 'Administrator'), svg(ICONS.chevron, 'chev')))) : null,
+          el('span', {class: 'badge'}, user.owner ? 'Owner' : 'Administrator'), svg(ICONS.chevron, 'chev')))) : null)),
     ];
   }
 
@@ -943,8 +1017,9 @@ class AccessManagerPanel extends HTMLElement {
     const people = this.data.users.filter(user => user.temporary_password);
     if (!people.length) return null;
     return el('div', {class: 'notice', role: 'status'},
-      el('div', {class: 'title'}, `${plural(people.length, 'person', 'people')} still ${people.length === 1 ? 'uses' : 'use'} a temporary password`),
-      el('div', {class: 'sub'}, `${people.map(user => user.name).join(', ')}. Anyone who saw it can sign in as them; open a person to reset it or ask them to choose their own.`));
+      el('div', {class: 'title'}, `${plural(people.length, 'person', 'people')} still ${people.length === 1 ? 'uses' : 'use'} a temporary password`,
+        this.help('Anyone who saw it can sign in as them. Open a person to reset it, or ask them to choose their own.', 'temporary passwords')),
+      el('div', {class: 'sub'}, people.map(user => user.name).join(', ')));
   }
 
   // The user's picture from their person (Settings → People), or their initial.
@@ -1030,19 +1105,20 @@ class AccessManagerPanel extends HTMLElement {
 
     // Password: Access sets a temporary one, shows it once after saving, and never keeps it.
     let password;
-    const askNew = this.toggleRow('Ask for a new password at first sign-in', draft.self ? 'Not for your own account'
-      : 'Their HA app asks them to choose their own before going on', draft.require && !draft.self,
-      on => { draft.require = on; updateSave(); refresh(); }, draft.self);
+    const askNew = this.toggleRow('Ask for a new password at first sign-in', draft.self ? 'Not for your own account' : null,
+      draft.require && !draft.self, on => { draft.require = on; updateSave(); refresh(); }, draft.self, false, '', null,
+      'Their HA app asks them to choose their own password before going on.');
     if (draft.changePassword) {
       password = [el('div', {class: 'fields'}, el('div', {},
-        el('label', {class: 'field', for: 'u-password'}, draft.id ? 'New password' : 'Password'),
+        el('label', {class: 'field', for: 'u-password'}, draft.id ? 'New password' : 'Password',
+          this.help('Shown once after saving, so you can send it. Access doesn’t keep it.', 'the password')),
         el('div', {class: 'pw'},
           el('input', {type: draft.admin ? 'password' : 'text', id: 'u-password', value: draft.password,
             autocomplete: 'new-password', class: draft.admin ? '' : 'secret',
             oninput: e => { draft.password = e.target.value; updateSave(); }}),
           el('button', {type: 'button', class: 'btn', onclick: () => { draft.password = randomPassword(); refresh(); }}, 'Generate'),
           draft.id ? el('button', {type: 'button', class: 'btn text', onclick: () => { draft.changePassword = false; draft.password = ''; refresh(); }}, 'Cancel') : null),
-        el('div', {class: 'sub', style: 'margin-top:6px'}, draft.password && draft.password.length < 8 ? 'Use at least 8 characters.' : 'Shown once after saving, so you can send it. Access doesn’t keep it.'))),
+        draft.password && draft.password.length < 8 ? el('div', {class: 'sub warn', style: 'margin-top:6px'}, 'Use at least 8 characters.') : null)),
         askNew];
     } else {
       const state = !draft.hadLogin ? 'No login yet'
@@ -1070,7 +1146,7 @@ class AccessManagerPanel extends HTMLElement {
       [24, '1 day'], [168, '1 week'], [720, '30 days']];
     const roles = [{id: this.data.full_access, name: HA_DEFAULT}, ...this.data.roles];
 
-    if (draft.tab === 'access') return [
+    if (draft.tab === 'access') return [el('div', {class: 'cols'}, el('div', {class: 'colw'},
       el('section', {class: 'card'},
         this.cardHead('Role and permissions'),
         draft.admin ? null : el('div', {class: 'fields'}, el('div', {},
@@ -1082,21 +1158,22 @@ class AccessManagerPanel extends HTMLElement {
             if (hours && !locked) this.applyDuration(draft, hours);
             refresh();
           }, {label: 'Role', wide: true}),
-          draft.mixed ? el('div', {class: 'sub', style: 'margin-top:6px'}, 'In several groups now; saving gives them only this role.') : null)),
-        this.toggleRow('Administrator', locked ? 'Can’t be changed for the owner or yourself' : 'Everything, including settings',
-          draft.admin, on => { draft.admin = on; if (on && draft.changePassword) draft.password = ''; refresh(); }, locked),
+          draft.mixed ? el('div', {class: 'sub', style: 'margin-top:6px'}, 'In several groups now',
+            this.help('Saving gives them only the role picked here.', 'several groups')) : null)),
+        this.toggleRow('Administrator', locked ? 'Can’t be changed for the owner or yourself' : null,
+          draft.admin, on => { draft.admin = on; if (on && draft.changePassword) draft.password = ''; refresh(); }, locked,
+          false, '', null, 'Full access to everything, including settings.'),
         byRole ? this.toggleRow('Local network only', `Set by the ${this.roleName(draft.role)} role`, true, () => {}, true)
-          : this.toggleRow('Local network only', 'Can only sign in from home', draft.local_only,
-            on => { draft.local_only = on; refresh(); }, draft.owner)),
-      el('section', {class: 'card'},
-        this.cardHead('When they can sign in', 'Outside these dates they’re turned off and signed out everywhere'),
+          : this.toggleRow('Local network only', null, draft.local_only,
+            on => { draft.local_only = on; refresh(); }, draft.owner, false, '', null, 'They can only sign in from your home network.'))),
+      el('div', {class: 'colw'}, el('section', {class: 'card'},
+        this.cardHead('When they can sign in', 'Outside these dates they’re turned off and signed out everywhere.'),
         this.toggleRow('Can sign in', locked ? 'The owner and you are always on' : null,
           draft.enabled, on => { draft.enabled = on; refresh(); }, locked),
         el('div', {class: 'fields', style: 'padding-top:12px'}, dateField('From', 'starts', 'Now'), dateField('Until', 'ends', 'No end')),
         locked ? null : el('div', {class: 'quick'}, quick.map(([hours, text]) =>
           el('button', {type: 'button', class: 'btn text', onclick: () => { this.applyDuration(draft, hours); refresh(); }}, text))),
-        el('div', {class: 'row'}, el('div', {class: 'sub'}, status))),
-    ];
+        el('div', {class: 'row'}, el('div', {class: 'sub'}, status)))))];
 
     return [
       el('section', {class: 'card'},
@@ -1106,8 +1183,8 @@ class AccessManagerPanel extends HTMLElement {
           el('label', {class: 'btn'}, draft.picture ? 'Change picture' : 'Add picture',
             el('input', {type: 'file', accept: 'image/*', style: 'display:none', onchange: e => this.uploadPicture(draft, e.target.files?.[0])})),
           draft.picture ? el('button', {type: 'button', class: 'btn text', onclick: () => { draft.picture = null; refresh(); }}, 'Remove') : null,
-          el('div', {class: 'sub grow'}, draft.person_id || !draft.id ? 'Shown in the sidebar, on their profile and in Activity.'
-            : 'Saving a picture also adds them to Settings → People.')),
+          this.help(draft.person_id || !draft.id ? 'Shown in the sidebar, on their profile and in Activity.'
+            : 'Shown in the sidebar, on their profile and in Activity. Saving a picture also adds them to Settings → People.', 'the picture')),
         el('div', {class: 'fields'},
           field('Display name', 'name', {maxlength: '60', autocomplete: 'off', placeholder: 'For example: Ana'}),
           field('Username', 'username', {maxlength: '64', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false',
@@ -1115,8 +1192,7 @@ class AccessManagerPanel extends HTMLElement {
         password),
 
       draft.id && !locked ? el('section', {class: 'card'}, el('div', {class: 'danger-zone'},
-        el('div', {class: 'grow'}, el('div', {class: 'title'}, 'Delete user'),
-          el('div', {class: 'sub'}, 'Removes the user and their login. This can’t be undone.')),
+        el('div', {class: 'grow'}, el('div', {class: 'title'}, 'Delete user')),
         el('button', {class: 'btn danger', disabled: this.busy, onclick: () => this.removeUser(draft)}, svg(ICONS.delete), 'Delete'))) : null,
     ];
   }
@@ -1216,7 +1292,7 @@ class AccessManagerPanel extends HTMLElement {
     const users = this.members(this.data.full_access);
     return el('div', {class: 'row builtin', 'aria-label': `${HA_DEFAULT} (built in, read-only)`},
       el('div', {class: 'grow'}, el('div', {class: 'title'}, HA_DEFAULT),
-        el('div', {class: 'sub'}, 'Everything except settings · built into Home Assistant')),
+        el('div', {class: 'sub'}, 'Everything except settings')),
       users.length ? el('span', {class: 'badge'}, plural(users.length, 'person', 'people')) : null,
       this.defaultRole() === this.data.full_access ? el('span', {class: 'badge on'}, 'Default') : null,
       el('span', {class: 'badge'}, 'Read-only'));
@@ -1233,15 +1309,15 @@ class AccessManagerPanel extends HTMLElement {
   }
 
   renderRoles() {
-    const options = [{value: this.data.full_access, label: HA_DEFAULT, sub: 'Home Assistant’s own default'},
+    const options = [{value: this.data.full_access, label: HA_DEFAULT},
       ...this.data.roles.filter(role => role.editable).map(role => ({value: role.id, label: role.name}))];
     return [
       el('div', {class: 'listhead end'},
         el('button', {class: 'btn primary', onclick: () => this.edit(null)}, svg(ICONS.plus), 'New role')),
       el('section', {class: 'card'},
         el('div', {class: 'row'},
-          el('div', {class: 'grow'}, el('div', {class: 'title'}, 'New users get'),
-            el('div', {class: 'sub'}, 'Added here or in Settings → People; administrators keep full access')),
+          el('div', {class: 'grow'}, el('div', {class: 'title'}, 'New users get',
+            this.help('The role for users added here or in Settings → People. Administrators keep full access.', 'New users get'))),
           this.dropdown(this.defaultRole(), options, roleId => this.setDefaultRole(roleId),
             {label: 'Role for new users', disabled: this.busy}))),
       el('section', {class: 'card'},
@@ -1516,8 +1592,8 @@ class AccessManagerPanel extends HTMLElement {
     const roomRow = area => {
       const inRoom = devicesIn(area.id), loose = looseIn(area.id);
       const newDevices = el('div', {class: 'vrow'},
-        el('div', {class: 'grow'}, el('div', {class: 'vname'}, 'New devices'),
-          el('div', {class: 'sub'}, `What devices added to ${area.name} later get`)),
+        el('div', {class: 'grow'}, el('div', {class: 'vname'}, 'New devices',
+          this.help(`What devices added to ${area.name} later get. Changing it leaves the devices already there as they are.`, 'New devices'))),
         newDevicesButton([area], `New devices in ${area.name}`),
         el('span', {class: 'chev-space'}));
       const items = draft.openRooms.has(area.id) ? [...inRoom.map(d => deviceRow(d)), ...loose.map(e => entityRow(e))] : null;
@@ -1546,7 +1622,7 @@ class AccessManagerPanel extends HTMLElement {
     const allPages = on => { this.data.pages.forEach(page => this.setPage(draft, page.url_path, on)); refresh(); };
 
     const notice = draft.editable ? null : el('div', {class: 'notice'},
-      'This role has rules the editor can’t show (made outside Access Manager), so it is read-only here.');
+      'Read-only here', this.help('This role has rules the editor can’t show, made outside Access Manager.', 'read-only roles'));
     const nameInput = el('input', {type: 'text', id: 'role-name', value: draft.name, maxlength: '40', placeholder: 'For example: Guest',
       oninput: event => {
         draft.name = event.target.value;
@@ -1557,21 +1633,21 @@ class AccessManagerPanel extends HTMLElement {
       }});
 
     if (draft.tab === 'pages') return [notice, el('section', {class: 'card'},
-      this.cardHead('Sidebar pages', 'Off: gone from the sidebar and blocked by address. Profile always stays.',
+      this.cardHead('Sidebar pages', 'Pages that are off are gone from the sidebar and blocked by address. Their profile page always stays.',
         this.data.pages.length ? this.master('All pages', this.data.pages.map(page => this.pageOn(draft, page.url_path)), allPages) : null),
       this.data.pages.length > 8 ? this.filterBox(draft, 'pageQuery', 'Filter pages') : null,
-      this.data.pages.length ? this.data.pages.filter(page => !pageQuery || page.title.toLowerCase().includes(pageQuery) ||
+      this.data.pages.length ? el('div', {class: 'tgrid'}, this.data.pages.filter(page => !pageQuery || page.title.toLowerCase().includes(pageQuery) ||
         page.url_path.includes(pageQuery)).map(page => {
         const needs = DATA_FOR_PAGE[page.url_path];
         const blocked = needs && !draft[needs];
         return this.toggleRow(page.title,
-          blocked ? `Off with ${DATA_NAME[needs]}; turning it on turns that on too` : PAGE_NOTES[page.url_path] || `/${page.url_path}`,
+          blocked ? `Off with ${DATA_NAME[needs]}; turning it on turns that on too` : null,
           this.pageOn(draft, page.url_path), on => { this.setPage(draft, page.url_path, on); refresh(); }, false, blocked, '',
-          page.icon || 'mdi:view-dashboard');
-      }) : el('div', {class: 'empty'}, 'No pages available to non-admins.'))];
+          page.icon || 'mdi:view-dashboard', PAGE_NOTES[page.url_path]);
+      })) : el('div', {class: 'empty'}, 'No pages available to non-admins.'))];
 
-    if (draft.tab === 'features') return [notice, el('section', {class: 'card'},
-      this.cardHead('Features', 'Anything off is also refused by the server',
+    if (draft.tab === 'features') return [notice, el('div', {class: 'cols'}, el('div', {class: 'colw'}, el('section', {class: 'card'},
+      this.cardHead('Features', 'Features that are off are hidden in the app and also refused by Home Assistant.',
         this.master('All features', FLAGS.map(flag => draft[flag]), on => { FLAGS.forEach(flag => { draft[flag] = on; }); refresh(); })),
       FEATURES.map(([group, items]) => {
         const flags = items.map(([flag]) => flag);
@@ -1579,19 +1655,19 @@ class AccessManagerPanel extends HTMLElement {
           el('div', {class: 'group'}, el('span', {class: 'grow'}, group),
             items.length > 1 ? this.master(`All of ${group}`, flags.map(flag => draft[flag]),
               on => { flags.forEach(flag => { draft[flag] = on; }); refresh(); }) : null),
-          items.map(([flag, title, sub]) => this.toggleRow(title, sub, draft[flag], on => { draft[flag] = on; refresh(); }, false, false, 'option')),
+          items.map(([flag, title, help]) => this.toggleRow(title, null, draft[flag], on => { draft[flag] = on; refresh(); }, false, false, 'option', null, help)),
         ];
-      })), this.limitsCard(draft)];
+      }))), el('div', {class: 'colw'}, this.limitsCard(draft)))];
 
     if (draft.tab === 'preview') return [notice, ...this.renderPreview(draft)];
 
-    if (draft.tab === 'settings') return [notice,
+    if (draft.tab === 'settings') return [notice, el('div', {class: 'cols'}, el('div', {class: 'colw'},
       el('section', {class: 'card'}, el('div', {class: 'pad', style: 'padding-top:16px'},
         el('label', {class: 'field', for: 'role-name'}, 'Role name'), nameInput,
-        el('div', {class: 'sub', style: 'margin-top:8px'}, users.length ? `Used by ${users.map(u => u.name).join(', ')}. Changes apply to them right away.`
-          : 'Not given to anyone yet.'))),
+        el('div', {class: 'sub', style: 'margin-top:8px'}, users.length ? `Used by ${users.map(u => u.name).join(', ')}`
+          : 'Not given to anyone yet'))),
       el('section', {class: 'card'},
-        this.cardHead('Default access duration', 'Fills in the end date when a user gets this role'),
+        this.cardHead('Default access duration', 'Fills in the end date when a user gets this role. You can still change it per user.'),
         el('div', {class: 'row'},
           el('div', {class: 'grow'}, el('div', {class: 'title'}, 'New members can sign in for')),
           draft.durationUnit === 'none' ? null : el('input', {type: 'number', min: '1', step: '1', value: draft.durationCount,
@@ -1601,35 +1677,35 @@ class AccessManagerPanel extends HTMLElement {
               if (save) save.disabled = !this.canSave();
             }}),
           this.dropdown(draft.durationUnit, [['none', 'No limit'], ...DURATION_UNITS].map(([id, text]) => ({value: id, label: text})),
-            value => { draft.durationUnit = value; refresh(); }, {label: 'Duration unit'}))),
-      el('section', {class: 'card'},
+            value => { draft.durationUnit = value; refresh(); }, {label: 'Duration unit'})))),
+      el('div', {class: 'colw'}, el('section', {class: 'card'},
         this.cardHead('Sign-in'),
-        this.toggleRow('Local network only', 'Every member can only sign in from home; turning it off gives each their own setting back',
-          !!draft.local_only, on => { draft.local_only = on; refresh(); }, !draft.editable)),
+        this.toggleRow('Local network only', null, !!draft.local_only, on => { draft.local_only = on; refresh(); }, !draft.editable,
+          false, '', null, 'Every member can only sign in from your home network. Turning it off gives each their own setting back.')),
       draft.id ? el('section', {class: 'card'},
         el('div', {class: 'danger-zone'},
-          el('div', {class: 'grow'}, el('div', {class: 'title'}, 'Duplicate'),
-            el('div', {class: 'sub'}, 'A new role starting from this one, with your unsaved changes')),
+          el('div', {class: 'grow'}, el('div', {class: 'title'}, 'Duplicate',
+            this.help('Starts a new role from this one, with your unsaved changes.', 'Duplicate'))),
           el('button', {class: 'btn', disabled: this.busy, onclick: () => this.duplicate(draft)}, svg(ICONS.copy), 'Duplicate')),
         el('div', {class: 'danger-zone', style: 'border-top:1px solid var(--divider-color)'},
           el('div', {class: 'grow'}, el('div', {class: 'title'}, 'Delete'),
-            el('div', {class: 'sub'}, users.length ? `Give ${users.map(u => u.name).join(', ')} another role first` : 'Can’t be undone')),
+            users.length ? el('div', {class: 'sub'}, `Give ${users.map(u => u.name).join(', ')} another role first`) : null),
           el('button', {class: 'btn danger', disabled: this.busy || users.length > 0, onclick: () => this.remove(draft)},
-            svg(ICONS.delete), 'Delete'))) : null];
+            svg(ICONS.delete), 'Delete'))) : null))];
 
     return [notice, el('section', {class: 'card'},
-      this.cardHead('Rooms and devices', 'Tap a room to give a device or entity its own level'),
+      this.cardHead('Rooms and devices', 'Hidden: doesn’t exist for them. See: shown but can’t be used. Control: shown and usable. Open a room to set a device or entity on its own; a dashed button means only some of what’s inside has that level.'),
       el('div', {class: 'vtools'}, search,
         this.data.areas.length > 1 ? groupButton(this.data.areas, 'All rooms:', 'Access to all rooms', 'in every room') : null,
         this.data.areas.length > 1 ? newDevicesButton(this.data.areas, 'New devices in every room', 'New devices:') : null),
       el('div', {class: 'vlist'},
-        groups.map(([floor, areas, icon]) => [floor ? floorHead(floor, areas, icon) : null, areas.map(roomRow)]),
+        groups.map(([floor, areas, icon]) => [floor ? floorHead(floor, areas, icon) : null, el('div', {class: 'vgrid'}, areas.map(roomRow))]),
         !this.data.areas.length ? el('div', {class: 'empty'}, 'No rooms defined in Home Assistant.') : null,
         query ? [hits.length ? el('div', {class: 'vfloor'}, 'Devices and entities') : null,
           hits.length ? el('div', {class: 'vroom open'}, el('div', {class: 'nest', style: 'border-top:0'},
             hits.map(item => item.device ? deviceRow(item.device, where(item)) : entityRow(item.entity, where(item))))) : null,
           !hits.length && !shownAreas.length ? el('div', {class: 'empty'}, 'Nothing matches.') : null]
-          : noRoom ? [el('div', {class: 'vfloor'}, 'Elsewhere'), noRoom] : null))];
+          : noRoom ? [el('div', {class: 'vfloor'}, 'Elsewhere'), el('div', {class: 'vgrid'}, noRoom)] : null))];
   }
 
   // An "All" checkbox for a whole section or group: checked when all are on, empty when all are
@@ -1643,11 +1719,14 @@ class AccessManagerPanel extends HTMLElement {
       el('i', {}, all ? svg(ICONS.check) : some ? svg(ICONS.dash) : null), 'All');
   }
 
-  toggleRow(title, sub, checked, onChange, disabled = false, warn = false, extraClass = '', icon = null) {
+  // `sub` is for state worth seeing at a glance (why it's locked, what it depends on); the
+  // explanation goes behind "?" (`help`).
+  toggleRow(title, sub, checked, onChange, disabled = false, warn = false, extraClass = '', icon = null, help = null) {
     const id = `t${Math.random().toString(36).slice(2)}`;
     return el('div', {class: `row ${extraClass}`.trim()},
       icon ? el('div', {class: 'vicon'}, this.haIcon(icon)) : null,
-      el('label', {class: 'grow', for: id}, el('div', {class: 'title'}, title), sub ? el('div', {class: `sub${warn ? ' warn' : ''}`}, sub) : null),
+      el('label', {class: 'grow', for: id}, el('div', {class: 'title'}, title, this.help(help, title)),
+        sub ? el('div', {class: `sub${warn ? ' warn' : ''}`}, sub) : null),
       el('input', {type: 'checkbox', role: 'switch', class: 'switch', id, checked, disabled,
         onchange: e => onChange(e.target.checked)}));
   }
@@ -1708,19 +1787,19 @@ class AccessManagerPanel extends HTMLElement {
         const error = this.shadowRoot.querySelector('#limit-error');
         if (error) error.textContent = limitError(limits);
       }});
-    const row = (flag, title, sub, fields) => [
-      this.toggleRow(title, sub, limits[flag], on => { limits[flag] = on; refresh(); }, !draft.editable, false, 'option'),
+    const row = (flag, title, help, fields) => [
+      this.toggleRow(title, null, limits[flag], on => { limits[flag] = on; refresh(); }, !draft.editable, false, 'option', null, help),
       limits[flag] ? el('div', {class: 'limit'}, fields) : null];
     const error = limitError(limits);
     return el('section', {class: 'card'},
       this.cardHead('Limits', 'For devices they can control. Requests past a limit are brought back inside it.'),
-      row('temp', 'Thermostats', 'Keep the set temperature in a range', [
+      row('temp', 'Thermostats', 'Keeps the set temperature in a range.', [
         el('span', {class: 'sub'}, 'Between'), number('temp_min', `Lowest temperature (${unit})`),
         el('span', {class: 'sub'}, 'and'), number('temp_max', `Highest temperature (${unit})`), el('span', {class: 'sub'}, unit)]),
-      row('light', 'Lights', 'Maximum brightness', [
+      row('light', 'Lights', 'Caps the brightness.', [
         el('span', {class: 'sub'}, 'Up to'), number('light_max', 'Maximum brightness (%)', {min: '1', max: '100', step: '1'}),
         el('span', {class: 'sub'}, '%')]),
-      row('volume', 'Speakers and TVs', 'Maximum volume', [
+      row('volume', 'Speakers and TVs', 'Caps the volume.', [
         el('span', {class: 'sub'}, 'Up to'), number('volume_max', 'Maximum volume (%)', {min: '1', max: '100', step: '1'}),
         el('span', {class: 'sub'}, '%')]),
       el('div', {class: 'row', style: error ? '' : 'display:none'}, el('div', {class: 'sub warn', id: 'limit-error'}, error)));
@@ -1746,13 +1825,14 @@ class AccessManagerPanel extends HTMLElement {
       limits.light_max != null ? `Lights up to ${limits.light_max}%` : null,
       limits.volume_max != null ? `Volume up to ${limits.volume_max}%` : null].filter(Boolean);
     const summary = el('section', {class: 'card'},
-      this.cardHead('What members get', 'With your unsaved changes'),
+      this.cardHead('What members get', 'What someone with this role gets, including your unsaved changes.'),
       this.factRow('Pages', pages.length ? pages.join(', ') : 'None (only their profile)'),
       this.factRow('Features', on.length ? on.map(text => text[0].toUpperCase() + text.slice(1)).join(', ') : 'None'),
       this.factRow('Limits', limitText.length ? limitText.join(', ') : 'None'),
       draft.local_only ? this.factRow('Sign-in', 'Local network only') : null);
-    if (draft.preview.error) return [summary, el('section', {class: 'card'}, el('div', {class: 'empty'}, draft.preview.error))];
-    if (!levels) return [summary, el('section', {class: 'card'}, el('div', {class: 'empty'}, 'Loading…'))];
+    const pair = second => [el('div', {class: 'cols'}, el('div', {class: 'colw'}, summary), el('div', {class: 'colw'}, second))];
+    if (draft.preview.error) return pair(el('section', {class: 'card'}, el('div', {class: 'empty'}, draft.preview.error)));
+    if (!levels) return pair(el('section', {class: 'card'}, el('div', {class: 'empty'}, 'Loading…')));
     const byId = Object.fromEntries(this.data.entities.map(e => [e.entity_id, e]));
     const areaName = Object.fromEntries(this.data.areas.map(a => [a.id, a.name]));
     const deviceById = Object.fromEntries((this.data.devices || []).map(d => [d.id, d]));
@@ -1771,8 +1851,8 @@ class AccessManagerPanel extends HTMLElement {
     const count = Object.keys(levels).length;
     const controls = Object.values(levels).filter(level => level === 'control').length;
     const order = [...rooms.keys()].sort((a, b) => a === null ? 1 : b === null ? -1 : (areaName[a] || a).localeCompare(areaName[b] || b));
-    return [summary, el('section', {class: 'card'},
-      this.cardHead('Devices', count ? `${plural(count, 'entity', 'entities')}: ${controls} they can control, ${count - controls} see only` : null),
+    return pair(el('section', {class: 'card'},
+      this.cardHead('Devices', null, null, count ? `${plural(count, 'entity', 'entities')}: ${controls} they can control, ${count - controls} see only` : null),
       count ? order.map(room => [
         el('div', {class: 'pv-room'}, room ? areaName[room] || room : 'No room'),
         [...rooms.get(room).values()].sort((a, b) => a.name.localeCompare(b.name)).map(item => el('div', {class: 'pv-row'},
@@ -1780,7 +1860,7 @@ class AccessManagerPanel extends HTMLElement {
             item.total > 1 && item.see + item.control < item.total
               ? el('span', {class: 'sub', style: 'margin-left:8px'}, `${item.see + item.control} of ${item.total}`) : null),
           el('span', {class: `chip ${item.control ? 'on' : 'see'}`}, item.control ? (item.see ? 'Control + see' : 'Control') : 'See')))])
-        : el('div', {class: 'empty'}, 'Nothing: members see no devices. Give rooms a level on the Rooms tab.'))];
+        : el('div', {class: 'empty'}, 'Nothing: members see no devices. Give rooms a level on the Rooms tab.')));
   }
 
   factRow(title, text) {
@@ -1793,8 +1873,8 @@ class AccessManagerPanel extends HTMLElement {
     const people = this.data.users.filter(user => !user.admin && user.status === 'active' && user.ends_at &&
       new Date(user.ends_at).getTime() <= soon);
     if (!people.length) return null;
-    return el('section', {class: 'card'},
-      this.cardHead('Access ending soon', 'Within a day; they’re signed out everywhere when it ends'),
+    return el('section', {class: 'card first'},
+      this.cardHead('Access ending soon', 'Access that ends within a day. When it ends, they’re signed out everywhere.'),
       people.map(user => el('div', {class: 'row nowrap'},
         this.avatar(user),
         el('div', {class: 'grow'}, el('div', {class: 'title'}, user.name), el('div', {class: 'sub'}, `Until ${when(user.ends_at)}`)),
@@ -1812,7 +1892,7 @@ class AccessManagerPanel extends HTMLElement {
     const shown = entries.slice(0, this.historyCount || 50);
     const change = item => typeof item === 'string' ? item : `${item.text} ${when(item.time)}`;
     return [el('section', {class: 'card'},
-      this.cardHead('Changes', 'Made in Access, and what Access did on its own. Only administrators see this.'),
+      this.cardHead('Changes', 'Changes made in Access, and what Access did on its own (such as ending someone’s access). Only administrators see this.'),
       shown.length ? shown.map(entry => el('div', {class: 'hentry'},
         el('div', {class: 'title'}, entry.text),
         el('div', {class: 'sub'}, `${when(entry.at)} · ${entry.by}`),

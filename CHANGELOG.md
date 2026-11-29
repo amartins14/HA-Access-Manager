@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.12.0
+
+- Wider screens use two columns: People next to Administrators and Access ending soon, rooms in
+  a grid, pages in two columns, Features next to Limits, the preview's summary next to its
+  devices, and the role and user settings side by side. Phones keep one column.
+- Less text on screen: explanations moved behind a small **?** next to the setting or section.
+  With a mouse it shows while you hover and clicking leaves nothing open; on touch screens a tap
+  shows it until the next tap or a scroll. What reports state (why something is locked, who uses
+  a role, errors) stays visible.
+- The level menus no longer repeat what Hidden, See and Control mean; the Rooms **?** explains them.
+
 ## 0.11.6
 
 - A room's, device's or floor's button is solid only when everything below it has that level;
