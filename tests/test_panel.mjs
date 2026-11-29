@@ -29,10 +29,10 @@ const panel = new Panel();
 panel._hass = {callWS: async () => ({})};
 panel.data = {
   full_access: 'system-users',
-  areas: [{id: 'sala', name: 'Sala', count: 2}],
+  areas: [{id: 'living_room', name: 'Living room', count: 2}],
   entities: [{entity_id: 'sun.sun', name: 'Sun', area_id: null}],
   pages: [{url_path: 'home', title: 'Overview'}, {url_path: 'history', title: 'History'}],
-  roles: [{id: 'guest-access', name: 'Guest access', areas: {sala: 'control'}, entities: {}, editable: true,
+  roles: [{id: 'guest-access', name: 'Guest access', areas: {living_room: 'control'}, entities: {}, editable: true,
            pages: ['home', 'notfound'], history_data: false, activity_data: true, notifications: false,
            assist: false, search: false, edit_dashboard: false}],
   users: [{id: 'u1', name: 'Guest', role: 'guest-access', admin: false, active: true},
@@ -175,7 +175,7 @@ function toLocal(d) { const p = n => String(n).padStart(2, '0'); return `${d.get
 
 // Role editor at scale: floors group rooms, sections fold to summaries, filter narrows rooms.
 panel.data.floors = [{id: 'f0', name: 'Ground floor'}, {id: 'f1', name: 'First floor'}];
-panel.data.areas = [{id: 'sala', name: 'Sala', count: 2, floor_id: 'f0'}, {id: 'suite', name: 'Suite', count: 3, floor_id: 'f1'},
+panel.data.areas = [{id: 'living_room', name: 'Living room', count: 2, floor_id: 'f0'}, {id: 'bedroom', name: 'Bedroom', count: 3, floor_id: 'f1'},
   ...Array.from({length: 6}, (_, i) => ({id: `r${i}`, name: `Room ${i}`, count: 1, floor_id: null}))];
 panel.edit(panel.data.roles[0]);
 assert.equal(panel.editing.tab, 'rooms', 'an existing role opens on Rooms');
@@ -183,19 +183,19 @@ panel.render();
 // Editor tabs: counts per tab, and a dot only on tabs with unsaved changes.
 const tabTexts = () => tags(panel.shadowRoot).filter(n => n.attrs?.role === 'tab').map(n => n.attrs['aria-label']);
 assert.deepEqual(tabTexts(), ['Rooms, 1/8', 'Pages, 1/2', 'Features, 1/6', 'Preview', 'Settings']);
-panel.editing.areas.suite = 'read';
+panel.editing.areas.bedroom = 'read';
 panel.render();
 assert.equal(tabTexts()[0], 'Rooms, 2/8, changed', 'changed tab gets a dot');
 assert.equal(tabTexts()[2], 'Features, 1/6', 'untouched tabs stay clean');
-delete panel.editing.areas.suite;
+delete panel.editing.areas.bedroom;
 panel.render();
 const shown = texts(panel.shadowRoot);
 assert.ok(shown.includes('Ground floor') && shown.includes('First floor') && shown.includes('No floor'), 'floors head their rooms');
 assert.ok(tags(panel.shadowRoot).some(n => n.attrs?.['aria-label']?.startsWith('Access to all rooms on No floor')), 'a floor with several rooms has its own level');
 assert.equal(tags(panel.shadowRoot).filter(n => n.attrs?.class?.startsWith('seg')).length, 0, 'no rows of three buttons any more');
-panel.editing.deviceQuery = 'suite';  // One search for rooms, devices and entities.
+panel.editing.deviceQuery = 'bedroom';  // One search for rooms, devices and entities.
 panel.render();
-assert.ok(!texts(panel.shadowRoot).includes('Sala') && texts(panel.shadowRoot).includes('Suite'), 'filter narrows rooms');
+assert.ok(!texts(panel.shadowRoot).includes('Living room') && texts(panel.shadowRoot).includes('Bedroom'), 'filter narrows rooms');
 for (const tab of ['pages', 'features', 'settings']) { panel.editing.tab = tab; panel.render(); assert.equal(nativeControls().length, 0, tab); }
 panel.edit(null);
 assert.equal(panel.editing.tab, 'settings', 'a new role starts with its name');
@@ -205,11 +205,11 @@ assert.equal(nativeControls().length, 0, 'role editor uses no native pickers');
 
 // Duplicate: a new unsaved copy with a free "(n)" name.
 panel.edit(panel.data.roles[0]);
-panel.editing.areas.suite = 'read';
+panel.editing.areas.bedroom = 'read';
 panel.duplicate(panel.editing);
 assert.equal(panel.editing.id, null);
 assert.equal(panel.editing.name, 'Guest access (1)');
-assert.equal(panel.editing.areas.suite, 'read', 'unsaved changes are copied');
+assert.equal(panel.editing.areas.bedroom, 'read', 'unsaved changes are copied');
 assert.equal(panel.canSave(), true);
 panel.data.roles.push({...panel.data.roles[0], id: 'copy', name: 'Guest access (1)'});
 panel.duplicate(panel.editing);
@@ -235,7 +235,7 @@ assert.equal(nativeControls().length, 0, 'user editor uses no native pickers');
 const sent = [];
 panel._hass = {callWS: async msg => { sent.push(msg.type); return {}; }};
 panel.edit(panel.data.roles[0]);
-panel.editing.areas.suite = 'read';
+panel.editing.areas.bedroom = 'read';
 const saving = panel.save(panel.editing);
 assert.equal(panel.overlay?.kind, 'dialog', 'role with members asks before saving');
 panel.dismiss(false);
@@ -267,39 +267,39 @@ assert.ok(!texts(panel.shadowRoot).some(t => t === 'Full access'), 'old name gon
 console.log('Panel: HA Default listed read-only');
 
 // Devices and entities inside rooms: follow the room unless given their own level.
-panel.data.areas = [{id: 'sala', name: 'Sala', count: 3, floor_id: null}];
+panel.data.areas = [{id: 'living_room', name: 'Living room', count: 3, floor_id: null}];
 panel.data.floors = [];
-panel.data.devices = [{id: 'lamp', name: 'Sala lamp', area_id: 'sala', count: 1},
-                      {id: 'door', name: 'Front door', area_id: 'sala', count: 2},
+panel.data.devices = [{id: 'lamp', name: 'Living room lamp', area_id: 'living_room', count: 1},
+                      {id: 'door', name: 'Front door', area_id: 'living_room', count: 2},
                       {id: 'hub', name: 'Hub', area_id: null, count: 1}];
-panel.data.entities = [{entity_id: 'light.sala', name: 'Sala lamp', device_id: 'lamp', area_id: 'sala'},
-                       {entity_id: 'binary_sensor.door', name: 'Door', device_id: 'door', area_id: 'sala'},
-                       {entity_id: 'sensor.door_battery', name: 'Door battery', device_id: 'door', area_id: 'sala'},
+panel.data.entities = [{entity_id: 'light.living_room', name: 'Living room lamp', device_id: 'lamp', area_id: 'living_room'},
+                       {entity_id: 'binary_sensor.door', name: 'Door', device_id: 'door', area_id: 'living_room'},
+                       {entity_id: 'sensor.door_battery', name: 'Door battery', device_id: 'door', area_id: 'living_room'},
                        {entity_id: 'sensor.hub', name: 'Hub', device_id: 'hub', area_id: null}];
-panel.data.roles = [{id: 'guest', name: 'Guest', areas: {sala: 'control'}, devices: {door: 'none'}, entities: {}, editable: true,
+panel.data.roles = [{id: 'guest', name: 'Guest', areas: {living_room: 'control'}, devices: {door: 'none'}, entities: {}, editable: true,
   pages: null, history_data: true, activity_data: true, notifications: true, assist: true, search: true, edit_dashboard: true}];
 panel.data.users = [];
 panel.edit(panel.data.roles[0]);
 const d = panel.editing;
 assert.deepEqual(d.devices, {door: 'none'});
-d.openRooms.add('sala'); d.openDevices.add('door');
+d.openRooms.add('living_room'); d.openDevices.add('door');
 panel.render();
 let shownText = texts(panel.shadowRoot);
 assert.ok(shownText.includes('Front door') && shownText.includes('Door battery'), 'room opens to devices and entities');
 const levels = tags(panel.shadowRoot).filter(n => n.attrs?.class?.startsWith('lvl '));
 const byLabel = label => tags(panel.shadowRoot).find(n => n.attrs?.['aria-label'] === label);
 // Entities and one-entity devices are the bottom: always solid, never "same as".
-assert.equal(byLabel('Access to Sala lamp: Control').attrs.class, 'lvl lvl-control');
+assert.equal(byLabel('Access to Living room lamp: Control').attrs.class, 'lvl lvl-control');
 assert.equal(byLabel('Access to Door: Hidden').attrs.class, 'lvl lvl-none', 'an entity is solid even when it gets its level from its device');
 assert.equal(byLabel('Access to Front door: Hidden').attrs.class, 'lvl lvl-none', 'a device whose entities all match is solid');
 assert.ok(!texts(panel.shadowRoot).some(t => t === 'room' || t === 'device'), 'no "room"/"device" tags');
 assert.equal(panel.dirty(), false);
-// A room adds up what's inside: Sala is Control for the lamp, Hidden for the door, so "Control · some".
-const salaLevel = byLabel('Access to Sala: Control for some of it');
-assert.ok(salaLevel, 'a room with different levels inside shows the highest, for some of it');
-assert.equal(salaLevel.attrs.class, 'lvl lvl-control follows');
-assert.ok(texts(salaLevel).includes('some'));
-assert.ok(levels.find(n => n.attrs['aria-label'] === 'New devices in Sala: Control'), 'the open room shows what new devices get');
+// A room adds up what's inside: Living room is Control for the lamp, Hidden for the door, so "Control · some".
+const living_roomLevel = byLabel('Access to Living room: Control for some of it');
+assert.ok(living_roomLevel, 'a room with different levels inside shows the highest, for some of it');
+assert.equal(living_roomLevel.attrs.class, 'lvl lvl-control follows');
+assert.ok(texts(living_roomLevel).includes('some'));
+assert.ok(levels.find(n => n.attrs['aria-label'] === 'New devices in Living room: Control'), 'the open room shows what new devices get');
 // Picks a level from a level button's menu, as the menu does, and lets any confirmation settle.
 const pickLevel = async (button, level, confirm) => {
   button.on.click({stopPropagation() {}, currentTarget: button});
@@ -313,21 +313,21 @@ const pickLevel = async (button, level, confirm) => {
   return asked;
 };
 // New devices: changing it keeps every device already there as it is.
-await pickLevel(byLabel('New devices in Sala: Control'), 'read');
-assert.equal(d.areas.sala, 'read');
+await pickLevel(byLabel('New devices in Living room: Control'), 'read');
+assert.equal(d.areas.living_room, 'read');
 assert.deepEqual(d.devices, {lamp: 'control', door: 'none'}, 'the lamp is pinned at Control, the door keeps Hidden');
-await pickLevel(byLabel('New devices in Sala: See'), 'control');
+await pickLevel(byLabel('New devices in Living room: See'), 'control');
 assert.deepEqual(d.devices, {door: 'none'}, 'back to Control: the lamp follows the room again');
 // Setting the room sets everything in it, after listing what changes, and leaves New devices alone.
-let asked = await pickLevel(byLabel('Access to Sala: Control for some of it'), 'read', false);
-assert.equal(asked.title, 'Set everything in Sala to See?');
-assert.deepEqual(asked.items, ['Sala lamp: Control', 'Front door › Door: Hidden', 'Front door › Door battery: Hidden']);
+let asked = await pickLevel(byLabel('Access to Living room: Control for some of it'), 'read', false);
+assert.equal(asked.title, 'Set everything in Living room to See?');
+assert.deepEqual(asked.items, ['Living room lamp: Control', 'Front door › Door: Hidden', 'Front door › Door battery: Hidden']);
 assert.deepEqual(d.devices, {door: 'none'}, 'cancel changes nothing');
-asked = await pickLevel(byLabel('Access to Sala: Control for some of it'), 'read', true);
-assert.equal(d.areas.sala, 'control', 'new devices still get Control');
+asked = await pickLevel(byLabel('Access to Living room: Control for some of it'), 'read', true);
+assert.equal(d.areas.living_room, 'control', 'new devices still get Control');
 assert.deepEqual(d.devices, {lamp: 'read', door: 'read'});
-assert.equal(byLabel('Access to Sala: See').attrs.class, 'lvl lvl-read', 'all See: solid');
-asked = await pickLevel(byLabel('Access to Sala: See'), 'control');
+assert.equal(byLabel('Access to Living room: See').attrs.class, 'lvl lvl-read', 'all See: solid');
+asked = await pickLevel(byLabel('Access to Living room: See'), 'control');
 assert.equal(asked, null, 'everything already the same: no question');
 assert.deepEqual(d.devices, {}, 'matching New devices again: no own settings left');
 // A device does the same for its entities.
@@ -339,18 +339,18 @@ assert.deepEqual(d.entities, {});
 assert.deepEqual(d.devices, {door: 'none'});
 assert.equal(panel.dirty(), false, 'back where it started');
 // New devices for every room, next to All rooms; rooms that differ read Mixed.
-panel.data.areas.push({id: 'suite', name: 'Suite', count: 0, floor_id: null});
+panel.data.areas.push({id: 'bedroom', name: 'Bedroom', count: 0, floor_id: null});
 panel.render();
 await pickLevel(byLabel('New devices in every room: Mixed'), 'read');
-assert.deepEqual([d.areas.sala, d.areas.suite], ['read', 'read']);
-assert.deepEqual(d.devices, {lamp: 'control', door: 'none'}, 'devices already in Sala keep what they had');
-panel.data.areas.pop(); delete d.areas.suite; d.areas.sala = 'control'; d.devices = {door: 'none'};
+assert.deepEqual([d.areas.living_room, d.areas.bedroom], ['read', 'read']);
+assert.deepEqual(d.devices, {lamp: 'control', door: 'none'}, 'devices already in Living room keep what they had');
+panel.data.areas.pop(); delete d.areas.bedroom; d.areas.living_room = 'control'; d.devices = {door: 'none'};
 // The Rooms tab counts a Hidden room when something in it is visible.
-d.areas.sala = 'none'; d.devices = {lamp: 'control'};
+d.areas.living_room = 'none'; d.devices = {lamp: 'control'};
 assert.equal(panel.roleTabs()[0][2], '1/1');
 d.devices = {};
 assert.equal(panel.roleTabs()[0][2], '0/1');
-d.areas.sala = 'control'; d.devices = {door: 'none'};
+d.areas.living_room = 'control'; d.devices = {door: 'none'};
 // Level buttons: coloured by level, dashed with "some" when mixed below, "Mixed" for differing settings.
 assert.equal(panel.levelButton('read', {some: true, label: 'X'}).attrs.class, 'lvl lvl-read follows');
 assert.equal(panel.levelButton('control', {label: 'X'}).attrs.class, 'lvl lvl-control');
@@ -365,7 +365,7 @@ assert.equal(panel.dirty(), true, 'entity exceptions count, including Hidden');
 d.deviceQuery = 'door';
 panel.render();
 shownText = texts(panel.shadowRoot);
-assert.ok(shownText.some(t => t.includes('Sala')), 'search results show where the device is');
+assert.ok(shownText.some(t => t.includes('Living room')), 'search results show where the device is');
 d.deviceQuery = '';
 // Not in any room: listed, hidden unless given a level.
 panel.render();
@@ -377,7 +377,7 @@ panel.data.users = [];
 await panel.save(d);
 assert.deepEqual(payloads[0].devices, {door: 'none'});
 assert.deepEqual(payloads[0].entities, {'sensor.door_battery': 'read'});
-assert.deepEqual(panel.summary(panel.data.roles[0]).map(f => f.text).slice(0, 1), ['Sala']);
+assert.deepEqual(panel.summary(panel.data.roles[0]).map(f => f.text).slice(0, 1), ['Living room']);
 console.log('Panel: devices and entities follow their room unless given their own level; search and save include them');
 
 // User editor tabs: Account (login) and Access (dates, role, permissions).
@@ -401,7 +401,7 @@ console.log('Panel: role editor tabs with counts and change dots; user editor Ac
 // HA icons: rooms, floors and pages show HA's own icon (<ha-icon>), with a fallback when none is set.
 panel.editingUser = null;
 panel.data.floors = [{id: 'f0', name: 'Ground floor', icon: 'mdi:home-floor-0'}];
-panel.data.areas = [{id: 'sala', name: 'Sala', count: 1, floor_id: 'f0', icon: 'mdi:sofa'},
+panel.data.areas = [{id: 'living_room', name: 'Living room', count: 1, floor_id: 'f0', icon: 'mdi:sofa'},
                     {id: 'wc', name: 'WC', count: 0, floor_id: 'f0', icon: null}];
 panel.data.pages = [{url_path: 'home', title: 'Overview', icon: 'mdi:home'}, {url_path: 'tv', title: 'TV', icon: null}];
 panel.edit(panel.data.roles[0]);
@@ -573,9 +573,9 @@ await savingRole; await new Promise(r => setTimeout(r, 10));
 assert.deepEqual(limitCalls.find(m => m.type === 'access_manager/save_role').limits, {temp_min: 16, temp_max: 26, light_max: 60});
 
 // Preview: what members get, resolved by the server with unsaved changes.
-panel.data.devices = [{id: 'd1', name: 'Ceiling', area_id: 'sala', count: 2}];
-panel.data.entities = [{entity_id: 'light.ceiling', name: 'Ceiling light', device_id: 'd1', area_id: 'sala'},
-  {entity_id: 'sensor.ceiling', name: 'Ceiling power', device_id: 'd1', area_id: 'sala'},
+panel.data.devices = [{id: 'd1', name: 'Ceiling', area_id: 'living_room', count: 2}];
+panel.data.entities = [{entity_id: 'light.ceiling', name: 'Ceiling light', device_id: 'd1', area_id: 'living_room'},
+  {entity_id: 'sensor.ceiling', name: 'Ceiling power', device_id: 'd1', area_id: 'living_room'},
   {entity_id: 'sun.sun', name: 'Sun', area_id: null}];
 const previewCalls = [];
 panel._hass = {callWS: async msg => { previewCalls.push(msg); return {levels: {'light.ceiling': 'control', 'sun.sun': 'read'}}; }};
@@ -589,7 +589,7 @@ assert.ok(previewText.includes('Ceiling') && previewText.includes('1 of 2') && p
 assert.ok(previewText.includes('No room') && previewText.includes('See'), 'entities without a room');
 panel.render();
 assert.equal(previewCalls.length, 1, 'unchanged rooms are not fetched again');
-panel.editing.areas.sala = 'read';
+panel.editing.areas.living_room = 'read';
 panel.render();
 assert.equal(previewCalls.length, 2, 'changing rooms refreshes the preview');
 

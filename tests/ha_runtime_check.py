@@ -94,13 +94,13 @@ async def add_entry(hass):
     return entry
 
 
-async def check_device_overrides(hass, bridge, entry, sala_light, suite_light):
+async def check_device_overrides(hass, bridge, entry, living_room_light, bedroom_light):
     """Rooms set the default, devices/entities override; HA only gets an explicit entity list."""
     from custom_components.access_manager.grants import RoleCompiler
     areas, devices, entities = ar.async_get(hass), dr.async_get(hass), er.async_get(hass)
-    sala = areas.async_get_area_by_name("Sala")
+    living_room = areas.async_get_area_by_name("Living room")
     door = devices.async_get_or_create(config_entry_id=entry.entry_id, identifiers={("demo", "door")})
-    devices.async_update_device(door.id, area_id=sala.id)
+    devices.async_update_device(door.id, area_id=living_room.id)
     entities.async_get_or_create("binary_sensor", "demo", "door", device_id=door.id, config_entry=entry)
     entities.async_get_or_create("sensor", "demo", "door_battery", device_id=door.id, config_entry=entry)
     door_sensor = entities.async_get_entity_id("binary_sensor", "demo", "door")
@@ -109,33 +109,33 @@ async def check_device_overrides(hass, bridge, entry, sala_light, suite_light):
     settings = RoleSettings(hass)
     await settings.load()
     compiler = RoleCompiler(hass, bridge, settings)
-    grants = {"areas": {sala.id: "control"}, "devices": {door.id: "none"}, "entities": {battery: "read"}}
+    grants = {"areas": {living_room.id: "control"}, "devices": {door.id: "none"}, "entities": {battery: "read"}}
     role_id = await bridge.save_role(None, "Door test", policy=compiler.policy(grants))
     await settings.set_grants(role_id, grants)
     visitor = await hass.auth.async_create_user("Visitor", group_ids=[role_id])
     check = visitor.permissions.check_entity
-    assert check(sala_light, "control"), "the room's level applies"
+    assert check(living_room_light, "control"), "the room's level applies"
     assert not check(door_sensor, "read"), "a hidden device inside a controlled room stays hidden"
     assert check(battery, "read") and not check(battery, "control"), "an entity setting beats its device"
-    assert not check(suite_light, "read")
+    assert not check(bedroom_light, "read")
     assert set(bridge._groups[role_id].policy["entities"]) == {"entity_ids"}, "no room grants are written to HA"
 
-    # A device added to Sala later stays hidden until Access rebuilds, then follows the room.
+    # A device added to Living room later stays hidden until Access rebuilds, then follows the room.
     lamp = devices.async_get_or_create(config_entry_id=entry.entry_id, identifiers={("demo", "lamp2")})
-    devices.async_update_device(lamp.id, area_id=sala.id)
+    devices.async_update_device(lamp.id, area_id=living_room.id)
     entities.async_get_or_create("light", "demo", "lamp2", device_id=lamp.id, config_entry=entry)
     lamp_light = entities.async_get_entity_id("light", "demo", "lamp2")
     assert not visitor.permissions.check_entity(lamp_light, "read"), "new devices are hidden until rebuilt"
     assert await bridge.set_policies({role_id: compiler.policy(grants)}) == [role_id]
-    assert visitor.permissions.check_entity(lamp_light, "control"), "after the rebuild it follows Sala"
-    # Moving the lamp out of Sala takes its access away on the next rebuild.
+    assert visitor.permissions.check_entity(lamp_light, "control"), "after the rebuild it follows Living room"
+    # Moving the lamp out of Living room takes its access away on the next rebuild.
     devices.async_update_device(lamp.id, area_id=None)
     await compiler.rebuild()
     assert not visitor.permissions.check_entity(lamp_light, "read")
     assert await bridge.set_policies({role_id: compiler.policy(grants)}) == [], "no change, no save"
 
     # A role from before 0.9 (whole rooms in HA) is converted once, with the same access.
-    legacy = await bridge.save_role(None, "Legacy", {sala.id: "control"}, {"sensor.demo_loose": "read"})
+    legacy = await bridge.save_role(None, "Legacy", {living_room.id: "control"}, {"sensor.demo_loose": "read"})
     assert "area_ids" in bridge._groups[legacy].policy["entities"]
     old_user = await hass.auth.async_create_user("Old role", group_ids=[legacy])
     everything = [e.entity_id for e in entities.entities.values()]
@@ -143,7 +143,7 @@ async def check_device_overrides(hass, bridge, entry, sala_light, suite_light):
                       for e in everything}
     before = access()  # Decided by HA's own room rule (area_ids).
     await compiler.migrate()
-    assert settings.grants(legacy) == {"areas": {sala.id: "control"}, "devices": {}, "entities": {"sensor.demo_loose": "read"}}
+    assert settings.grants(legacy) == {"areas": {living_room.id: "control"}, "devices": {}, "entities": {"sensor.demo_loose": "read"}}
     await compiler.rebuild()
     assert set(bridge._groups[legacy].policy["entities"]) == {"entity_ids"}
     old_user.invalidate_cache()
@@ -216,7 +216,7 @@ async def check_role_local(hass, bridge, admin):
         await settings.remove(rid)
 
 
-async def check_limits(hass, bridge, admin, sala_light):
+async def check_limits(hass, bridge, admin, living_room_light):
     """Role limits: members' requests are clamped, REST past a limit is refused, a state still past
     a limit after a member's action is set back; admins are untouched. Also extend and preview."""
     from homeassistant.core import Context
@@ -226,7 +226,7 @@ async def check_limits(hass, bridge, admin, sala_light):
     from custom_components.access_manager.users import UserManager
     settings = RoleSettings(hass)
     await settings.load()
-    role = await bridge.save_role(None, "Limited", {"sala": "control"}, {})
+    role = await bridge.save_role(None, "Limited", {"living_room": "control"}, {})
     await settings.set(role, None, limits={"temp_min": 16, "temp_max": 26, "light_max": 60, "volume_max": 40})
     assert settings.get(role)["limits"] == {"temp_min": 16.0, "temp_max": 26.0, "light_max": 60, "volume_max": 40}
     with expect_error("between 1 and 100"):
@@ -266,11 +266,11 @@ async def check_limits(hass, bridge, admin, sala_light):
     async def turn_on(call):
         fixes.append((dict(call.data), call.context.user_id))
     hass.services.async_register("light", "turn_on", turn_on)
-    hass.states.async_set(sala_light, "on", {"brightness": 255}, context=Context(user_id=member.id))
+    hass.states.async_set(living_room_light, "on", {"brightness": 255}, context=Context(user_id=member.id))
     await hass.async_block_till_done()
-    assert fixes == [({"entity_id": sala_light, "brightness": 153}, None)], fixes
-    hass.states.async_set(sala_light, "on", {"brightness": 255}, context=Context(user_id=admin.id))
-    hass.states.async_set(sala_light, "on", {"brightness": 254}, context=Context())
+    assert fixes == [({"entity_id": living_room_light, "brightness": 153}, None)], fixes
+    hass.states.async_set(living_room_light, "on", {"brightness": 255}, context=Context(user_id=admin.id))
+    hass.states.async_set(living_room_light, "on", {"brightness": 254}, context=Context())
     await hass.async_block_till_done()
     assert len(fixes) == 1, "admins and automations are not limited"
     stop()
@@ -280,10 +280,10 @@ async def check_limits(hass, bridge, admin, sala_light):
     # Preview: what saving would compile, for the draft as it is.
     hass.data["access_manager"] = bridge
     websocket_api.async_register_command(hass, ws_preview_role)
-    (reply,) = send(hass, "access_manager/preview_role", admin, areas={"sala": "read"}, devices={},
-                    entities={sala_light: "control"})
+    (reply,) = send(hass, "access_manager/preview_role", admin, areas={"living_room": "read"}, devices={},
+                    entities={living_room_light: "control"})
     levels = reply["result"]["levels"]
-    assert reply["success"] and levels[sala_light] == "control" and set(levels.values()) == {"read", "control"}, reply
+    assert reply["success"] and levels[living_room_light] == "control" and set(levels.values()) == {"read", "control"}, reply
     from homeassistant.exceptions import Unauthorized
     try:
         send(hass, "access_manager/preview_role", member, areas={}, devices={}, entities={})
@@ -340,8 +340,8 @@ async def check_limits(hass, bridge, admin, sala_light):
         (reply,) = connection.sent
         assert reply["success"], reply
         return reply["result"]
-    rid = (await run("access_manager/save_role", name="Kids", areas={"sala": "read"}, entities={}))["role_id"]
-    await run("access_manager/save_role", role_id=rid, name="Kids", areas={"sala": "read"}, entities={},
+    rid = (await run("access_manager/save_role", name="Kids", areas={"living_room": "read"}, entities={}))["role_id"]
+    await run("access_manager/save_role", role_id=rid, name="Kids", areas={"living_room": "read"}, entities={},
               assist=False, limits={"light_max": 50})
     ivo_end = (dt_util.utcnow() + timedelta(hours=5)).isoformat()
     uid = (await run("access_manager/save_user", name="Ivo", username="ivo", password="pw-ivo-123", role_id=rid,
@@ -439,8 +439,8 @@ async def check_sign_in(hass, bridge, admin):
     await view.get(Request(), code)
     assert (await view.post(Request(client), code)).status == 403
     code = codes.create(guest.id)
-    await view.get(Request(remote="192.168.1.50"), code)
-    assert (await view.post(Request(client, remote="192.168.1.50"), code)).status == 200
+    await view.get(Request(remote="192.0.2.10"), code)
+    assert (await view.post(Request(client, remote="192.0.2.10"), code)).status == 200
     # Admins never; turned-off users not.
     with expect_error("Administrators"):
         await sign_in.eligible(hass, admin.id)
@@ -571,7 +571,7 @@ async def check_users(hass, bridge, admin):
     manager = UserManager(hass, bridge)
     await manager.load()
     now = dt_util.utcnow()
-    role = await bridge.save_role(None, "Visitors", {"sala": "read"}, {})
+    role = await bridge.save_role(None, "Visitors", {"living_room": "read"}, {})
 
     # Created scheduled: real login, single role group, not active before the start.
     ana_id = await manager.save(admin, None, name=" Ana  Silva ", username="Ana", password="pw-ana-123",
@@ -605,12 +605,12 @@ async def check_users(hass, bridge, admin):
     from custom_components.access_manager import _catalog
     await floor_reg.async_load(hass)
     ground = floor_reg.async_get(hass).async_create("Ground floor", icon="mdi:home-floor-0")
-    sala_area = area_reg.async_get(hass).async_get_area_by_name("Sala")
-    area_reg.async_get(hass).async_update(sala_area.id, floor_id=ground.floor_id, icon="mdi:sofa")
+    living_room_area = area_reg.async_get(hass).async_get_area_by_name("Living room")
+    area_reg.async_get(hass).async_update(living_room_area.id, floor_id=ground.floor_id, icon="mdi:sofa")
     catalog = _catalog(hass)
     assert catalog["floors"] == [{"id": ground.floor_id, "name": "Ground floor", "icon": "mdi:home-floor-0"}]
-    sala_row = {a["name"]: a for a in catalog["areas"]}["Sala"]
-    assert sala_row["floor_id"] == ground.floor_id and sala_row["icon"] == "mdi:sofa", "rooms carry their HA icon"
+    living_room_row = {a["name"]: a for a in catalog["areas"]}["Living room"]
+    assert living_room_row["floor_id"] == ground.floor_id and living_room_row["icon"] == "mdi:sofa", "rooms carry their HA icon"
 
     with expect_error("already used"):
         await manager.save(admin, None, name="Other", username="ana", password="xxxxxxxx", role_id=role)
@@ -701,14 +701,14 @@ async def main():
         try:
             entry = await add_entry(hass)
             areas, devices, entities = ar.async_get(hass), dr.async_get(hass), er.async_get(hass)
-            for area_name in ("Sala", "Suite"):
+            for area_name in ("Living room", "Bedroom"):
                 area = areas.async_create(area_name)
                 device = devices.async_get_or_create(config_entry_id=entry.entry_id, identifiers={("demo", area.id)})
                 devices.async_update_device(device.id, area_id=area.id)
                 entities.async_get_or_create("light", "demo", area.id, device_id=device.id, config_entry=entry)
             entities.async_get_or_create("sensor", "demo", "loose", config_entry=entry)
-            sala = entities.async_get_entity_id("light", "demo", "sala")
-            suite = entities.async_get_entity_id("light", "demo", "suite")
+            living_room = entities.async_get_entity_id("light", "demo", "living_room")
+            bedroom = entities.async_get_entity_id("light", "demo", "bedroom")
             loose = entities.async_get_entity_id("sensor", "demo", "loose")
 
             await hass.auth.async_create_user("Owner", group_ids=["system-admin"])  # first user is the owner
@@ -716,14 +716,14 @@ async def main():
             assert not guest.is_owner
             admin = await hass.auth.async_create_user("Admin", group_ids=["system-admin"])
             bridge = AuthBridge(hass)
-            assert guest.permissions.check_entity(suite, "read"), "Users group should start with full access"
+            assert guest.permissions.check_entity(bedroom, "read"), "Users group should start with full access"
 
-            role_id = await bridge.save_role(None, "Guest access", {"sala": "control"}, {loose: "read"})
+            role_id = await bridge.save_role(None, "Guest access", {"living_room": "control"}, {loose: "read"})
             assert role_id == "guest-access"
             await bridge.assign(guest.id, role_id)
             perms = guest.permissions
-            assert perms.check_entity(sala, "control")
-            assert not perms.check_entity(suite, "read"), "Hidden area leaked"
+            assert perms.check_entity(living_room, "control")
+            assert not perms.check_entity(bedroom, "read"), "Hidden area leaked"
             assert perms.check_entity(loose, "read") and not perms.check_entity(loose, "control")
 
             # Registry lists: guest learns nothing about the hidden room; admin sees everything.
@@ -733,14 +733,14 @@ async def main():
             everything = registry_view(hass, admin)
             patcher = CommandPatcher(hass)
             assert len(registry_filter.install(patcher)) == 4
-            sala_device = entities.async_get(sala).device_id
-            assert registry_view(hass, guest) == ({"sala"}, {sala_device}, {sala, loose}, {sala, loose}), registry_view(hass, guest)
-            assert registry_view(hass, admin) == everything and "suite" in everything[0] and suite in everything[2]
+            living_room_device = entities.async_get(living_room).device_id
+            assert registry_view(hass, guest) == ({"living_room"}, {living_room_device}, {living_room, loose}, {living_room, loose}), registry_view(hass, guest)
+            assert registry_view(hass, admin) == everything and "bedroom" in everything[0] and bedroom in everything[2]
             patcher.restore()
             assert registry_view(hass, guest) == everything, "originals not restored"
 
             # Pages, Activity and notifications per role.
-            for entity_id in (sala, suite, loose):
+            for entity_id in (living_room, bedroom, loose):
                 hass.states.async_set(entity_id, "on")
             panels = {key: {"url_path": key} for key in
                       ("home", "lovelace", "logbook", "history", "media-browser", "profile", "notfound", "config")}
@@ -791,12 +791,12 @@ async def main():
                 assert not send(hass, command, guest)[0]["success"], f"{command} must be refused for a guest"
                 assert send(hass, command, admin)[0]["success"], f"{command} must work for admins"
             # search/related has no permission check in HA: hidden rooms and devices stay hidden.
-            full = related(admin, "area", "suite")["result"]
-            assert suite in full.get("entity", []) and full.get("device"), full
-            assert related(guest, "area", "suite")["result"] == {}, "hidden room leaked through search"
-            assert related(guest, "entity", suite)["result"] == {}
-            sala_related = related(guest, "area", "sala")["result"]
-            assert sala_related == {"device": [entities.async_get(sala).device_id], "entity": [sala]}, sala_related
+            full = related(admin, "area", "bedroom")["result"]
+            assert bedroom in full.get("entity", []) and full.get("device"), full
+            assert related(guest, "area", "bedroom")["result"] == {}, "hidden room leaked through search"
+            assert related(guest, "entity", bedroom)["result"] == {}
+            living_room_related = related(guest, "area", "living_room")["result"]
+            assert living_room_related == {"device": [entities.async_get(living_room).device_id], "entity": [living_room]}, living_room_related
 
             async def rest(path, user):
                 route = next(r for res in app.router.resources() if res.canonical == path for r in res)
@@ -833,15 +833,15 @@ async def main():
             # Activity allowed: HA's (unfiltered) logbook only ever receives what the guest can read.
             await settings.set(role_id, ["lovelace", "logbook"], False, history_data=False)
             assert send(hass, "logbook/get_events", guest, start_time="x")[0]["success"]
-            assert logbook_seen[-1]["entity_ids"] == sorted([loose, sala]), logbook_seen[-1]
+            assert logbook_seen[-1]["entity_ids"] == sorted([loose, living_room]), logbook_seen[-1]
             count = len(logbook_seen)
-            assert send(hass, "logbook/get_events", guest, start_time="x", entity_ids=[suite])[0]["result"] == []
+            assert send(hass, "logbook/get_events", guest, start_time="x", entity_ids=[bedroom])[0]["result"] == []
             assert len(logbook_seen) == count, "hidden entity reached the logbook"
             send(hass, "logbook/get_events", admin, start_time="x")
             assert "entity_ids" not in logbook_seen[-1], "admin request was altered"
             assert send(hass, "history/history_during_period", guest)[0]["error"] == "unauthorized"
             # Notifications hidden for the role, untouched for admins.
-            pn.async_create(hass, "Suite door opened", "Alert", "n1")
+            pn.async_create(hass, "Bedroom door opened", "Alert", "n1")
             reply = send(hass, "persistent_notification/subscribe", guest)
             assert reply[0]["success"] and reply[1]["event"] == {"type": "current", "notifications": {}}, reply
             assert send(hass, "persistent_notification/get", guest)[0]["result"] == []
@@ -853,7 +853,7 @@ async def main():
             await settings.set(role_id, ["lovelace", "logbook"], False, history_data=False,
                                assist=False, search=False, edit_dashboard=False)
             for command, fields in (("conversation/process", {"text": "hi"}), ("assist_pipeline/run", {}),
-                                    ("search/related", {"item_type": ha_search.ItemType("area"), "item_id": "sala",
+                                    ("search/related", {"item_type": ha_search.ItemType("area"), "item_id": "living_room",
                                                        "include_disabled_entities": False})):
                 assert send(hass, command, guest, **fields)[0]["error"] == "unauthorized", command
                 assert send(hass, command, admin, **fields)[0]["success"], command
@@ -892,16 +892,16 @@ async def main():
             assert settings.hidden_users == []
 
             # Edit while the user is "signed in": same User object, no restart.
-            await bridge.save_role(role_id, "Guest access", {"sala": "control", "suite": "read"}, {})
+            await bridge.save_role(role_id, "Guest access", {"living_room": "control", "bedroom": "read"}, {})
             perms = guest.permissions
-            assert perms.check_entity(suite, "read") and not perms.check_entity(suite, "control")
+            assert perms.check_entity(bedroom, "read") and not perms.check_entity(bedroom, "control")
             assert not perms.check_entity(loose, "read")
 
             # Moving a device out of a granted area revokes it after the registry event.
-            suite_device = devices.async_get(entities.async_get(suite).device_id)
-            devices.async_update_device(suite_device.id, area_id=None)
+            bedroom_device = devices.async_get(entities.async_get(bedroom).device_id)
+            devices.async_update_device(bedroom_device.id, area_id=None)
             await bridge.invalidate()
-            assert not guest.permissions.check_entity(suite, "read"), "Area grant survived device move"
+            assert not guest.permissions.check_entity(bedroom, "read"), "Area grant survived device move"
 
             with expect_error("Administrators"):
                 await bridge.assign(admin.id, role_id)
@@ -916,7 +916,7 @@ async def main():
             # Persisted in HA's own format and reloaded by HA's own loader.
             saved = hass.auth._store._data_to_save()
             group = next(g for g in saved["groups"] if g["id"] == role_id)
-            assert group["policy"] == {"entities": {"area_ids": {"sala": True, "suite": {"read": True}}}}, group
+            assert group["policy"] == {"entities": {"area_ids": {"living_room": True, "bedroom": {"read": True}}}}, group
             await hass.auth._store._store.async_save(saved)
             reloaded = await auth_manager_from_config(hass, [{"type": "homeassistant"}], [])
             again = await reloaded.async_get_user(guest.id)
@@ -925,14 +925,14 @@ async def main():
             await bridge.assign(guest.id, FULL_ACCESS)
             await bridge.delete_role(role_id)
             assert role_id not in {r["id"] for r in bridge.roles()}
-            assert guest.permissions.check_entity(suite, "read")
+            assert guest.permissions.check_entity(bedroom, "read")
             await check_users(hass, bridge, admin)
-            await check_device_overrides(hass, bridge, entry, sala, suite)
+            await check_device_overrides(hass, bridge, entry, living_room, bedroom)
             await check_compat(hass)
             await check_role_local(hass, bridge, admin)
             await check_default_role(hass, bridge, admin)
             await check_password_migration(hass, bridge)
-            await check_limits(hass, bridge, admin, sala)
+            await check_limits(hass, bridge, admin, living_room)
             await check_sign_in(hass, bridge, admin)
             patcher.restore()
             assert send(hass, "persistent_notification/get", guest)[0]["result"] != []

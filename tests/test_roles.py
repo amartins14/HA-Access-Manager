@@ -11,16 +11,16 @@ spec.loader.exec_module(roles)
 
 class PolicyTests(unittest.TestCase):
     def test_round_trip_drops_hidden(self):
-        policy = roles.build_policy({"sala": "control", "suite": "none", "digital": "read"}, {"sun.sun": "read"})
+        policy = roles.build_policy({"living_room": "control", "bedroom": "none", "office": "read"}, {"sun.sun": "read"})
         self.assertEqual(policy, {"entities": {
-            "area_ids": {"digital": {"read": True}, "sala": True}, "entity_ids": {"sun.sun": {"read": True}}}})
-        self.assertEqual(roles.parse_policy(policy), ({"digital": "read", "sala": "control"}, {"sun.sun": "read"}, True))
+            "area_ids": {"office": {"read": True}, "living_room": True}, "entity_ids": {"sun.sun": {"read": True}}}})
+        self.assertEqual(roles.parse_policy(policy), ({"office": "read", "living_room": "control"}, {"sun.sun": "read"}, True))
 
     def test_empty_role_grants_nothing(self):
         self.assertEqual(roles.build_policy({}, {}), {"entities": {}})
 
     def test_existing_manual_group_is_editable(self):
-        policy = {"entities": {"area_ids": {"sala": True, "digital": True, "suite_wc": True}}}
+        policy = {"entities": {"area_ids": {"living_room": True, "office": True, "bathroom": True}}}
         self.assertEqual(roles.parse_policy(policy)[2], True)
 
     def test_unmanaged_rules_are_protected(self):
@@ -51,40 +51,40 @@ if __name__ == "__main__":
 class ResolveTests(unittest.TestCase):
     """Rooms set the default; a device or entity setting overrides its room."""
     INDEX = [
-        ("light.sala", "dev_lamp", "sala"),
-        ("binary_sensor.porta", "dev_door", "sala"),
-        ("sensor.porta_battery", "dev_door", "sala"),
-        ("light.suite", "dev_suite", "suite"),
+        ("light.living_room", "dev_lamp", "living_room"),
+        ("binary_sensor.door", "dev_door", "living_room"),
+        ("sensor.door_battery", "dev_door", "living_room"),
+        ("light.bedroom", "dev_bedroom", "bedroom"),
         ("sun.sun", None, None),
-        ("sensor.own_area", "dev_suite", "sala"),  # Entity placed in Sala, its device in Suite.
+        ("sensor.own_area", "dev_bedroom", "living_room"),  # Entity placed in Living room, its device in Bedroom.
     ]
 
     def test_room_default(self):
-        self.assertEqual(roles.resolve(self.INDEX, {"sala": "control"}, {}, {}), {
-            "binary_sensor.porta": "control", "light.sala": "control",
-            "sensor.own_area": "control", "sensor.porta_battery": "control"})
+        self.assertEqual(roles.resolve(self.INDEX, {"living_room": "control"}, {}, {}), {
+            "binary_sensor.door": "control", "light.living_room": "control",
+            "sensor.own_area": "control", "sensor.door_battery": "control"})
 
     def test_device_hidden_inside_controlled_room(self):
-        levels = roles.resolve(self.INDEX, {"sala": "control"}, {"dev_door": "none"}, {})
-        self.assertEqual(levels, {"light.sala": "control", "sensor.own_area": "control"})
+        levels = roles.resolve(self.INDEX, {"living_room": "control"}, {"dev_door": "none"}, {})
+        self.assertEqual(levels, {"light.living_room": "control", "sensor.own_area": "control"})
 
     def test_entity_beats_device_beats_room(self):
-        levels = roles.resolve(self.INDEX, {"sala": "read"}, {"dev_door": "none", "dev_suite": "control"},
-                               {"sensor.porta_battery": "read", "light.sala": "none", "sun.sun": "read"})
-        # sensor.own_area sits in Sala (See) but its device is set to Control: the device wins.
-        self.assertEqual(levels, {"light.suite": "control", "sensor.own_area": "control",
-                                  "sensor.porta_battery": "read", "sun.sun": "read"})
+        levels = roles.resolve(self.INDEX, {"living_room": "read"}, {"dev_door": "none", "dev_bedroom": "control"},
+                               {"sensor.door_battery": "read", "light.living_room": "none", "sun.sun": "read"})
+        # sensor.own_area sits in Living room (See) but its device is set to Control: the device wins.
+        self.assertEqual(levels, {"light.bedroom": "control", "sensor.own_area": "control",
+                                  "sensor.door_battery": "read", "sun.sun": "read"})
 
     def test_device_shown_in_hidden_room(self):
-        self.assertEqual(roles.resolve(self.INDEX, {}, {"dev_lamp": "read"}, {}), {"light.sala": "read"})
+        self.assertEqual(roles.resolve(self.INDEX, {}, {"dev_lamp": "read"}, {}), {"light.living_room": "read"})
 
     def test_entity_setting_kept_while_entity_not_listed(self):
         self.assertEqual(roles.resolve([], {}, {}, {"light.later": "control", "light.gone": "none"}),
                          {"light.later": "control"})
 
     def test_explicit_policy_never_grants_rooms(self):
-        policy = roles.entity_policy({"light.sala": "control", "sun.sun": "read"})
-        self.assertEqual(policy, {"entities": {"entity_ids": {"light.sala": True, "sun.sun": {"read": True}}}})
+        policy = roles.entity_policy({"light.living_room": "control", "sun.sun": "read"})
+        self.assertEqual(policy, {"entities": {"entity_ids": {"light.living_room": True, "sun.sun": {"read": True}}}})
         self.assertEqual(roles.entity_policy({}), {"entities": {}})
         self.assertTrue(roles.parse_policy(policy)[2], "explicit policies stay editable")
 

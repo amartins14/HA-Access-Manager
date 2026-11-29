@@ -249,7 +249,7 @@ the room HA shows it in.
   come from a small script (`popup.js`) that does nothing for admins and users without a role.
 - **Activity:** HA's logbook doesn't check permissions. For users with a role, Access limits every
   Activity request to entities they can read; the REST logbook is refused for them.
-- **Admin-only pages** (add-ons like Mealie or Zigbee2MQTT, admin-only dashboards, Access itself)
+- **Admin-only pages** (add-ons like File editor or Terminal, admin-only dashboards, Access itself)
   aren't listed: HA never shows them to non-admins, and add-ons refuse non-admins themselves.
 </details>
 

@@ -87,7 +87,7 @@ class HistoryTests(unittest.TestCase):
     def test_role_changes(self):
         settings = {"pages": None, "assist": True, "default_duration": None, "local_only": False, "limits": {}}
         before = {"name": "Guest", "grants": {"areas": {}}, "settings": settings}
-        after = {"name": "Guests", "grants": {"areas": {"sala": "read"}},
+        after = {"name": "Guests", "grants": {"areas": {"living_room": "read"}},
                  "settings": {**settings, "assist": False, "default_duration": 72, "limits": {"light_max": 60}}}
         self.assertEqual(history.describe_role_change(before, after), [
             "Renamed from Guest", "Rooms, devices or entities", "Assist off", "Default access: 3 days",
