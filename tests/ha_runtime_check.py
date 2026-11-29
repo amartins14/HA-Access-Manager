@@ -439,8 +439,8 @@ async def check_sign_in(hass, bridge, admin):
     await view.get(Request(), code)
     assert (await view.post(Request(client), code)).status == 403
     code = codes.create(guest.id)
-    await view.get(Request(remote="192.0.2.10"), code)
-    assert (await view.post(Request(client, remote="192.0.2.10"), code)).status == 200
+    await view.get(Request(remote="10.0.0.10"), code)
+    assert (await view.post(Request(client, remote="10.0.0.10"), code)).status == 200
     # Admins never; turned-off users not.
     with expect_error("Administrators"):
         await sign_in.eligible(hass, admin.id)
