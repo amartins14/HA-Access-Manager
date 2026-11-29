@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.13.0
+
+- The panel is built from Home Assistant's own elements: its header and tabs, cards, buttons,
+  switches, checkboxes, text and number fields, dropdowns, dialogs, tooltips and icons. Your
+  theme and other customisations now apply to Access exactly as they do to the rest of Home
+  Assistant. They come through the shared ha-panel-kit, so a Home Assistant change needs only a
+  kit update.
+- No browser controls left: the number boxes, the "Also delete their person" checkbox, the
+  switches, the search boxes and the plain browser tooltips are all Home Assistant's own now.
+- Dates use Home Assistant's own date and time picker, with a clear button next to each.
+- Pictures use Home Assistant's picture upload, the same as in Settings → People, with round
+  cropping.
+- Typing in a search box no longer redraws the whole page, so it keeps its place.
+
 ## 0.12.1
 
 - The **?** icons line up with their labels and the **?** sits centred in its circle: it is now

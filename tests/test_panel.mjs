@@ -1,31 +1,59 @@
 // Renders the admin panel's role editor with a tiny DOM stand-in (no browser needed).
 // Guards against the 0.5.x crash where the device-search text and the Search switch shared
 // one draft field, so opening any role threw before drawing and its controls did nothing.
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+// The panel and the shared ha-panel-kit are loaded as the ES modules they are; outside HA the kit
+// draws its own stand-ins for HA's elements, which is what these tests look at.
 import assert from 'node:assert/strict';
 
-const source = readFileSync(fileURLToPath(new URL('../custom_components/access_manager/frontend/panel.js', import.meta.url)), 'utf8');
-
 class FakeNode {
-  constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.attrs = {}; this.style = {}; }
-  setAttribute(key, value) { this.attrs[key] = value; }
+  constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.attrs = {}; this.style = {setProperty() {}}; this.dataset = {}; }
+  setAttribute(key, value) { this.attrs[key] = String(value); }
+  getAttribute(key) { return this.attrs[key] ?? null; }
+  removeAttribute(key) { delete this.attrs[key]; }
   addEventListener(type, fn) { (this.on ||= {})[type] = fn; }
   append(...children) {
     // The real DOM turns an array into "[object HTMLDivElement],…" text: never pass one.
-    assert.ok(children.every(child => !Array.isArray(child)), 'append got a nested list');
+    assert.ok(children.every(child => child instanceof FakeNode), 'append got something that is not a node');
     this.children.push(...children);
   }
-  replaceChildren(...children) { this.children = children; }
-  querySelector() { return {disabled: false, focus() {}, setSelectionRange() {}, value: ''}; }
+  prepend(...children) { this.children.unshift(...children); }
+  replaceChildren(...children) { this.children = []; this.append(...children); }
+  remove() { /* detached nodes aren't tracked */ }
+  focus() {}
+  get textContent() { return texts(this).join(''); }
+  set textContent(text) { this.children = [new FakeText(text)]; }
+  get isConnected() { return true; }
+  querySelector(selector) {
+    const id = selector.startsWith('#') ? selector.slice(1) : null;
+    return tags(this).find(node => id && (node.id === id || node.attrs?.id === id)) || null;
+  }
 }
-globalThis.document = {createElement: tag => new FakeNode(tag)};
-globalThis.HTMLElement = class { addEventListener() {} attachShadow() { this.shadowRoot = new FakeNode('shadow'); return this.shadowRoot; } };
+class FakeText extends FakeNode {
+  constructor(text) { super('#text'); this.data = String(text); }
+}
+class FakeShadow extends FakeNode { constructor() { super('#shadow'); this.adoptedStyleSheets = []; } }
+globalThis.Node = FakeNode;
+globalThis.ShadowRoot = FakeShadow;
+globalThis.Document = class {};
+globalThis.CSSStyleSheet = class { replaceSync() {} };
+globalThis.document = {createElement: tag => new FakeNode(tag), createElementNS: (_ns, tag) => new FakeNode(tag),
+  createTextNode: text => new FakeText(text), body: new FakeNode('body')};
+globalThis.HTMLElement = class { addEventListener() {} attachShadow() { this.shadowRoot = new FakeShadow(); return this.shadowRoot; } };
 let Panel;
-globalThis.customElements = {get: () => undefined, define: (_name, cls) => { Panel = cls; }};
-new Function(source)();
+// HA's elements aren't here, so the kit draws its stand-ins; ha-icon is "here" so icon names show.
+globalThis.customElements = {get: tag => (tag === 'ha-icon' ? class {} : undefined), define: (_name, cls) => { Panel = cls; }};
+await import('../custom_components/access_manager/frontend/panel.js');
+
+// Text and nodes anywhere below a node.
+function texts(node) { return node instanceof FakeText ? [node.data] : (node?.children || []).flatMap(texts); }
+function tags(node) { return node instanceof FakeText || !node ? [] : [node, ...(node.children || []).flatMap(tags)]; }
 
 const panel = new Panel();
+// The kit's dialog and menu, stood in for: they record what was asked, and a test answers.
+let asked = null, menu = null;
+panel.askImpl = (_root, opts) => new Promise(resolve => { asked = {...opts, resolve}; });
+panel.menuImpl = (_anchor, options, value, onPick) => { menu = {options, value, onPick}; };
+const answer = value => { const a = asked; asked = null; a.resolve(value); };
 panel._hass = {callWS: async () => ({})};
 panel.data = {
   full_access: 'system-users',
@@ -39,7 +67,8 @@ panel.data = {
           {id: 'u2', name: 'Owner', role: 'system-admin', admin: true, owner: true, active: true}],
 };
 panel.narrow = true;
-assert.equal(panel.menuButton?.tagName, 'HA-MENU-BUTTON', 'phones get the sidebar button');
+panel.render();
+assert.ok(tags(panel.shadowRoot).some(n => n.attrs?.class === 'hpk-page'), 'the page is the kit’s (HA’s header inside HA)');
 panel.tab = 'roles';
 panel.render();
 panel.edit(panel.data.roles[0]);
@@ -68,11 +97,15 @@ draft.history_data = false;
 assert.equal(panel.pageOn(draft, 'history'), false, 'data off shows its page as off');
 panel.render();
 
-// Section/group "All" checkboxes: checked, empty, or mixed when only some are on; never a switch.
-assert.equal(panel.master('x', [true, true], () => {}).attrs['aria-checked'], 'true');
-assert.equal(panel.master('x', [true, true], () => {}).attrs.class, 'tri');
-assert.equal(panel.master('x', [true, false], () => {}).attrs['aria-checked'], 'mixed');
-assert.equal(panel.master('x', [false, false], () => {}).attrs['aria-checked'], 'false');
+// Section/group "All" checkboxes (HA's checkbox): checked, empty, or mixed when only some are on; never a switch.
+const box = node => tags(node).find(n => n.attrs?.role === 'checkbox');
+assert.equal(box(panel.master('x', [true, true], () => {})).attrs['aria-checked'], 'true');
+assert.ok(texts(panel.master('x', [true, true], () => {})).includes('All'), 'labelled All');
+assert.equal(box(panel.master('x', [true, false], () => {})).attrs['aria-checked'], 'mixed');
+assert.equal(box(panel.master('x', [false, false], () => {})).attrs['aria-checked'], 'false');
+let all = null;
+box(panel.master('x', [true, false], on => { all = on; })).on.click({stopPropagation() {}});
+assert.equal(all, true, 'from mixed, All turns everything on');
 
 panel.editing = null;
 panel.tab = 'users';
@@ -127,7 +160,6 @@ await new Promise(resolve => setTimeout(resolve, 0));
 assert.equal(calls.length, 0);
 panel.render();
 // Version warning: shown when HA isn't a tested version, absent when it is.
-const texts = node => typeof node === 'string' ? [node] : (node?.children || []).flatMap(texts);
 panel.editingUser = null;
 panel.data.compat = {ok: false, ha_version: '2026.12.0', tested: ['2026.10', '2026.11'], message: 'Newer than tested.'};
 panel.render();
@@ -136,42 +168,43 @@ panel.data.compat = {ok: true, ha_version: '2026.11.3', tested: ['2026.10', '202
 panel.render();
 assert.ok(!texts(panel.shadowRoot).some(t => t.includes('may not work')), 'no warning on a tested version');
 
-// Nothing uses the browser's own popups: no <select>, date inputs or confirm().
-const tags = node => typeof node === 'string' ? [] : [node, ...(node?.children || []).flatMap(tags)];
+// Nothing uses the browser's own controls or popups: no <select>, native date, number, checkbox
+// or file inputs, no confirm(). Every control comes from the kit.
+const NATIVE = ['date', 'datetime-local', 'time', 'number', 'checkbox', 'radio', 'range', 'color', 'file'];
 const nativeControls = () => tags(panel.shadowRoot).filter(n => n.tagName === 'SELECT' ||
-  (n.tagName === 'INPUT' && ['date', 'datetime-local', 'time'].includes(n.attrs.type)));
+  (n.tagName === 'INPUT' && NATIVE.includes(n.attrs.type)));
 globalThis.confirm = () => { throw new Error('native confirm() used'); };
 
-// Themed dialog: resolves with the button pressed.
-let answer = panel.ask({title: 'Sure?', confirm: 'Yes'});
-assert.equal(panel.overlay.kind, 'dialog');
-panel.render();
-assert.ok(texts(panel.shadowRoot).includes('Sure?'), 'dialog drawn');
-panel.dismiss(true);
-assert.equal(await answer, true);
-answer = panel.ask({title: 'Sure?'});
-panel.dismiss(false);
-assert.equal(await answer, false);
+// HA's dialog (through the kit): resolves with the button pressed.
+let reply = panel.ask({title: 'Sure?', confirm: 'Yes'});
+assert.equal(asked.title, 'Sure?');
+assert.equal(asked.cancel, 'Cancel');
+answer(true);
+assert.equal(await reply, true);
+reply = panel.ask({title: 'Sure?'});
+answer(false);
+assert.equal(await reply, false);
 
-// Themed dropdown: opens the panel's menu and reports the pick.
-let picked;
-const button = panel.dropdown('a', [{value: 'a', label: 'A'}, {value: 'b', label: 'B'}], value => { picked = value; }, {label: 'Pick'});
-assert.equal(button.tagName, 'BUTTON');
-panel.overlay = {kind: 'menu', options: [{value: 'a', label: 'A'}, {value: 'b', label: 'B'}], value: 'a', onPick: v => { picked = v; }, label: 'Pick'};
-const menu = panel.renderOverlay();
-assert.equal(menu[1].attrs.role, 'listbox');
-assert.equal(menu[1].children.length, 2);
+// HA's dropdown (through the kit; its stand-in here is the kit's own menu button).
+const pick = panel.dropdown('a', [{value: 'a', label: 'A'}, {value: 'b', label: 'B'}], () => {}, {label: 'Pick'});
+assert.equal(pick.attrs['aria-haspopup'], 'listbox');
+assert.ok(texts(pick).includes('A'), 'shows the picked option');
 
-// Date picker: picking a day and time gives a local value; Clear empties it.
+// Date and time: HA's datetime selector; drafts stay local "YYYY-MM-DDTHH:MM" values, and the
+// clear button empties them.
 let date;
-panel.overlay = {kind: 'date', label: 'Until', onPick: v => { date = v; }, picked: new Date(2026, 11, 4), view: new Date(2026, 11, 1), hour: 10, minute: 30};
-panel.render();
-const done = tags(panel.shadowRoot).find(n => n.tagName === 'BUTTON' && n.children.includes('Done'));
-assert.ok(done, 'date picker has Done');
-panel.overlay.onPick(toLocal(new Date(2026, 11, 4, 10, 30)));
-assert.equal(date, '2026-12-04T10:30');
-panel.overlay = null;
-function toLocal(d) { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; }
+const picker = panel.datePicker('2026-12-04T10:30', v => { date = v; }, {label: 'Until', empty: 'Empty: no end'});
+tags(picker).find(n => n.attrs?.['aria-label'] === 'Clear Until').on.click({});
+assert.equal(date, '', 'clear empties it');
+globalThis.customElements.get = tag => (tag === 'ha-icon' || tag === 'ha-selector' ? class {} : undefined);
+panel._hass.states = {};
+const haPicker = panel.datePicker('2026-12-04T10:30', v => { date = v; }, {label: 'Until'}).children[0];
+assert.equal(haPicker.tagName, 'HA-SELECTOR');
+assert.deepEqual(haPicker.selector, {datetime: {}});
+assert.equal(haPicker.value, '2026-12-04 10:30:00', 'HA gets its own format');
+haPicker.on['value-changed']({stopPropagation() {}, detail: {value: '2026-12-05 08:15:00'}});
+assert.equal(date, '2026-12-05T08:15', 'and the draft gets ours back');
+globalThis.customElements.get = tag => (tag === 'ha-icon' ? class {} : undefined);
 
 // Role editor at scale: floors group rooms, sections fold to summaries, filter narrows rooms.
 panel.data.floors = [{id: 'f0', name: 'Ground floor'}, {id: 'f1', name: 'First floor'}];
@@ -181,7 +214,8 @@ panel.edit(panel.data.roles[0]);
 assert.equal(panel.editing.tab, 'rooms', 'an existing role opens on Rooms');
 panel.render();
 // Editor tabs: counts per tab, and a dot only on tabs with unsaved changes.
-const tabTexts = () => tags(panel.shadowRoot).filter(n => n.attrs?.role === 'tab').map(n => n.attrs['aria-label']);
+const tabText = n => [...texts(n), ...(tags(n).some(c => c.attrs?.class === 'hpk-tabdot') ? ['changed'] : [])].join(', ');
+const tabTexts = () => tags(panel.shadowRoot).filter(n => n.attrs?.role === 'tab').map(tabText);
 assert.deepEqual(tabTexts(), ['Rooms, 1/8', 'Pages, 1/2', 'Features, 1/6', 'Preview', 'Settings']);
 panel.editing.areas.bedroom = 'read';
 panel.render();
@@ -237,8 +271,8 @@ panel._hass = {callWS: async msg => { sent.push(msg.type); return {}; }};
 panel.edit(panel.data.roles[0]);
 panel.editing.areas.bedroom = 'read';
 const saving = panel.save(panel.editing);
-assert.equal(panel.overlay?.kind, 'dialog', 'role with members asks before saving');
-panel.dismiss(false);
+assert.ok(asked, 'role with members asks before saving');
+answer(false);
 await saving;
 assert.deepEqual(sent, [], 'cancel sends nothing');
 
@@ -249,14 +283,19 @@ await panel.syncPerson({id: 'g', person_id: 'p1', picture: null, original: {pict
 assert.deepEqual(sent, ['person/create', 'person/update']);
 const withPicture = panel.avatar({name: 'Ana', picture: '/p.jpg'});
 assert.equal(withPicture.children[0].tagName, 'IMG');
-assert.equal(panel.avatar({name: 'Ana'}).children[0], 'A');
+assert.deepEqual(texts(panel.avatar({name: 'Ana'})), ['A']);
+// The editor's picture is HA's own picture upload (stored by HA, as in Settings → People).
+panel.editUser(panel.data.users[1]);
+panel.render();
+assert.ok(texts(panel.shadowRoot).includes('Picture upload available inside Home Assistant'), 'HA picture upload (stand-in outside HA)');
+panel.editingUser = null;
 
 console.log('Panel: editors, lists, page/data link, change tracking, default duration, user editor, version warning, ' +
-  'themed dialogs/menus/date picker, floors, folding, duplicate, confirmations and pictures work; admin passwords stay hidden');
+  'HA dialogs/dropdowns/date picker, floors, folding, duplicate, confirmations and pictures work; admin passwords stay hidden');
 
 // HA Default (HA's built-in Users group): named so everywhere, listed in Roles, never opens.
 assert.equal(panel.roleName('system-users'), 'HA Default');
-panel.editing = null; panel.editingUser = null; panel.overlay = null;
+panel.editing = null; panel.editingUser = null;
 panel.tab = 'roles';
 panel.render();
 const rows = tags(panel.shadowRoot).filter(n => n.attrs?.class?.startsWith('row'));
@@ -302,15 +341,15 @@ assert.ok(texts(living_roomLevel).includes('some'));
 assert.ok(levels.find(n => n.attrs['aria-label'] === 'New devices in Living room: Control'), 'the open room shows what new devices get');
 // Picks a level from a level button's menu, as the menu does, and lets any confirmation settle.
 const pickLevel = async (button, level, confirm) => {
+  menu = null;
   button.on.click({stopPropagation() {}, currentTarget: button});
-  const menu = panel.overlay;
-  assert.ok(!menu.options.some(option => option.value === 'inherit'), 'menus only offer Hidden, See and Control');
-  panel.overlay = null; menu.onPick(level);
+  assert.deepEqual(menu.options.map(option => option.value), ['none', 'read', 'control'], 'menus only offer Hidden, See and Control');
+  menu.onPick(level);
   await new Promise(resolve => setTimeout(resolve));
-  const asked = panel.overlay?.kind === 'dialog' ? panel.overlay : null;
-  if (asked) panel.dismiss(confirm);
+  const question = asked;
+  if (question) answer(confirm);
   await new Promise(resolve => setTimeout(resolve));
-  return asked;
+  return question;
 };
 // New devices: changing it keeps every device already there as it is.
 await pickLevel(byLabel('New devices in Living room: Control'), 'read');
@@ -319,22 +358,22 @@ assert.deepEqual(d.devices, {lamp: 'control', door: 'none'}, 'the lamp is pinned
 await pickLevel(byLabel('New devices in Living room: See'), 'control');
 assert.deepEqual(d.devices, {door: 'none'}, 'back to Control: the lamp follows the room again');
 // Setting the room sets everything in it, after listing what changes, and leaves New devices alone.
-let asked = await pickLevel(byLabel('Access to Living room: Control for some of it'), 'read', false);
-assert.equal(asked.title, 'Set everything in Living room to See?');
-assert.deepEqual(asked.items, ['Living room lamp: Control', 'Front door › Door: Hidden', 'Front door › Door battery: Hidden']);
+let q = await pickLevel(byLabel('Access to Living room: Control for some of it'), 'read', false);
+assert.equal(q.title, 'Set everything in Living room to See?');
+assert.deepEqual(q.items, ['Living room lamp: Control', 'Front door › Door: Hidden', 'Front door › Door battery: Hidden']);
 assert.deepEqual(d.devices, {door: 'none'}, 'cancel changes nothing');
-asked = await pickLevel(byLabel('Access to Living room: Control for some of it'), 'read', true);
+q = await pickLevel(byLabel('Access to Living room: Control for some of it'), 'read', true);
 assert.equal(d.areas.living_room, 'control', 'new devices still get Control');
 assert.deepEqual(d.devices, {lamp: 'read', door: 'read'});
 assert.equal(byLabel('Access to Living room: See').attrs.class, 'lvl lvl-read', 'all See: solid');
-asked = await pickLevel(byLabel('Access to Living room: See'), 'control');
-assert.equal(asked, null, 'everything already the same: no question');
+q = await pickLevel(byLabel('Access to Living room: See'), 'control');
+assert.equal(q, null, 'everything already the same: no question');
 assert.deepEqual(d.devices, {}, 'matching New devices again: no own settings left');
 // A device does the same for its entities.
 d.entities['sensor.door_battery'] = 'none';
 panel.render();
-asked = await pickLevel(byLabel('Access to Front door: Control for some of it'), 'none', true);
-assert.deepEqual(asked.items, ['Front door › Door: Control']);
+q = await pickLevel(byLabel('Access to Front door: Control for some of it'), 'none', true);
+assert.deepEqual(q.items, ['Front door › Door: Control']);
 assert.deepEqual(d.entities, {});
 assert.deepEqual(d.devices, {door: 'none'});
 assert.equal(panel.dirty(), false, 'back where it started');
@@ -381,7 +420,7 @@ assert.deepEqual(panel.summary(panel.data.roles[0]).map(f => f.text).slice(0, 1)
 console.log('Panel: devices and entities follow their room unless given their own level; search and save include them');
 
 // User editor tabs: Account (login) and Access (dates, role, permissions).
-panel.editing = null; panel.overlay = null;
+panel.editing = null;
 panel.data.users = [{id: 'g', name: 'Guest', username: 'guest', admin: false, owner: false, self: false, role: 'guest',
   enabled: true, active: true, status: 'active', local_only: false, temporary_password: false}];
 panel.editUser(panel.data.users[0]);
@@ -394,8 +433,7 @@ assert.ok(texts(panel.shadowRoot).includes('When they can sign in') && texts(pan
 assert.equal(nativeControls().length, 0, 'access tab uses no native pickers');
 panel.editingUser.enabled = false;
 panel.render();
-const userTabLabels = tags(panel.shadowRoot).filter(n => n.attrs?.role === 'tab').map(n => n.attrs['aria-label']);
-assert.deepEqual(userTabLabels, ['Account', 'Access, changed']);
+assert.deepEqual(tabTexts(), ['Account', 'Access, changed']);
 console.log('Panel: role editor tabs with counts and change dots; user editor Account/Access tabs');
 
 // HA icons: rooms, floors and pages show HA's own icon (<ha-icon>), with a fallback when none is set.
@@ -422,7 +460,7 @@ panel.render();
 assert.ok(texts(panel.shadowRoot).includes('Local network only'), 'role setting shown on Settings');
 panel.editing.local_only = true;
 panel.render();
-assert.ok(tags(panel.shadowRoot).filter(n => n.attrs?.role === 'tab').some(n => n.attrs['aria-label'] === 'Settings, changed'));
+assert.ok(tabTexts().includes('Settings, changed'));
 const sentRole = [];
 panel._hass = {callWS: async msg => { sentRole.push(msg); return msg.type === 'access_manager/state' ? panel.data : {}; }};
 panel.data.users = [];
@@ -447,28 +485,28 @@ console.log('Panel: role Local network only setting, locked for members, confirm
 const delCalls = [];
 panel._hass = {callWS: async msg => { delCalls.push(msg.type); return msg.type === 'access_manager/state' ? panel.data : {}; }};
 let deleting = panel.removeUser({id: 'g', name: 'Guest', person_id: 'p1', person_trackers: 0});
-assert.equal(panel.overlay.check.checked, true, 'no trackers: ticked');
-panel.render();
-assert.ok(texts(panel.shadowRoot).includes('Also delete Guest’s person'));
-panel.dismiss(true);
+assert.equal(asked.check.checked, true, 'no trackers: ticked');
+assert.equal(asked.check.label, 'Also delete Guest’s person');
+assert.equal(asked.danger, true);
+answer(true);
 await deleting; await new Promise(r => setTimeout(r, 20));
 assert.ok(delCalls.indexOf('access_manager/delete_user') >= 0 && delCalls.indexOf('person/delete') > delCalls.indexOf('access_manager/delete_user'), 'user, then person');
 delCalls.length = 0;
 deleting = panel.removeUser({id: 'g', name: 'Guest', person_id: 'p1', person_trackers: 2});
-assert.equal(panel.overlay.check.checked, false, 'trackers: unticked');
-panel.dismiss(true);
+assert.equal(asked.check.checked, false, 'trackers: unticked');
+answer(true);
 await deleting; await new Promise(r => setTimeout(r, 20));
 assert.ok(delCalls.includes('access_manager/delete_user') && !delCalls.includes('person/delete'), 'person kept');
 delCalls.length = 0;
 deleting = panel.removeUser({id: 'g', name: 'Guest', person_id: null});
-assert.equal(panel.overlay.check, null, 'no person: no checkbox');
-panel.dismiss(false);
+assert.equal(asked.check, null, 'no person: no checkbox');
+answer(false);
 await deleting;
 assert.ok(!delCalls.some(c => c.endsWith('delete_user') || c === 'person/delete'), 'cancel deletes nothing');
 console.log('Panel: delete offers to remove the person, ticked only without trackers');
 
 // Default role: picker on the Roles tab, badge on that role, New user starts with it.
-panel.editing = null; panel.editingUser = null; panel.overlay = null;
+panel.editing = null; panel.editingUser = null;
 panel.data.default_role = panel.data.roles[0].id;
 panel.tab = 'roles';
 panel.render();
@@ -484,7 +522,7 @@ assert.deepEqual(defCalls[0], {type: 'access_manager/set_default_role', role_id:
 console.log('Panel: default role picker, badge and New user default');
 
 // Temporary passwords: shown once after saving with Copy, never fetched; flagged in the list.
-panel.editing = null; panel.editingUser = null; panel.overlay = null;
+panel.editing = null; panel.editingUser = null;
 panel.data.users = [{id: 't', name: 'Tia', username: 'tia', admin: false, owner: false, self: false, role: 'system-users',
   enabled: true, active: true, status: 'active', local_only: false, temporary_password: true, must_change_password: true}];
 panel.tab = 'users';
@@ -502,40 +540,45 @@ panel._hass = {callWS: async msg => { tempCalls.push(msg);
     : msg.type === 'access_manager/sign_in_code' ? {path: '/api/access_manager/sign_in/abc', expires_in: 30} : {user_id: 't'}; }};
 const saving2 = panel.saveUser(panel.editingUser);
 await new Promise(r => setTimeout(r, 0));
-if (panel.overlay?.kind === 'dialog' && !panel.overlay.secret) panel.dismiss(true);  // "Save changes?" confirmation
+if (asked) answer(true);  // "Save changes?" confirmation
 await new Promise(r => setTimeout(r, 20));
 assert.equal(tempCalls.find(m => m.type === 'access_manager/save_user').require_change, true, 'require_change sent');
-// Non-admins: a 30-second sign-in QR code first, the password one tap away.
-assert.equal(panel.overlay?.kind, 'signin', 'sign-in code shown after saving');
+// Non-admins: a 30-second sign-in QR code first, the password one tap away, in HA's dialog.
+const code = panel.signin;
+assert.ok(code, 'sign-in code shown after saving');
+assert.equal(asked.title, 'Sign Tia in');
+assert.equal(asked.text, code.box, 'the code is drawn inside the dialog');
+assert.equal(asked.cancel, null, 'only Done');
 assert.deepEqual(tempCalls.find(m => m.type === 'access_manager/sign_in_code'), {type: 'access_manager/sign_in_code', user_id: 't'});
-assert.equal(panel.overlay.url, 'https://ha.test/api/access_manager/sign_in/abc');
-assert.equal(panel.overlay.password, 'Temp-12345ab', 'password kept as a fallback');
-panel.render();
-const qrImg = tags(panel.shadowRoot).find(n => n.tagName === 'IMG' && n.attrs.class?.startsWith('qr'));
+assert.equal(code.url, 'https://ha.test/api/access_manager/sign_in/abc');
+assert.equal(code.password, 'Temp-12345ab', 'password kept as a fallback');
+const qrImg = tags(code.box).find(n => n.tagName === 'IMG' && n.attrs.class?.startsWith('qr'));
 assert.ok(qrImg?.attrs.src.startsWith('data:image/svg+xml'), 'QR drawn');
-assert.ok(texts(panel.shadowRoot).some(t => /^Expires in (29|30) s$/.test(t)), 'countdown');
-assert.ok(!texts(panel.shadowRoot).includes('Temp-12345ab'), 'password hidden until asked');
-panel.overlay.showPassword = true; panel.render();
-assert.ok(texts(panel.shadowRoot).includes('Temp-12345ab'), 'password on request');
-panel.overlay.expires = Date.now() - 1; panel.render();
-assert.ok(texts(panel.shadowRoot).includes('Expired'), 'expires');
-panel.dismiss(true);
+assert.ok(texts(code.box).some(t => /^Expires in (29|30) s$/.test(t)), 'countdown');
+assert.ok(!texts(code.box).includes('Temp-12345ab'), 'password hidden until asked');
+code.showPassword = true; panel.drawCode(code);
+assert.ok(texts(code.box).includes('Temp-12345ab'), 'password on request');
+code.expires = Date.now() - 1; panel.drawCode(code);
+assert.ok(texts(code.box).includes('Expired'), 'expires');
+answer(true);
 await saving2;
+assert.equal(panel.signin, null, 'closed');
 // Administrators still get the password dialog (no codes for admins).
 panel.editUser({...panel.data.users[0], admin: true});
 panel.editingUser.changePassword = true; panel.editingUser.password = 'Temp-12345ab';
 const saving3 = panel.saveUser(panel.editingUser);
 await new Promise(r => setTimeout(r, 0));
-if (panel.overlay?.kind === 'dialog' && !panel.overlay.secret) panel.dismiss(true);
+if (asked && asked.cancel) answer(true);
 await new Promise(r => setTimeout(r, 20));
-assert.equal(panel.overlay?.secret, 'Temp-12345ab', 'admins: password shown once, with Copy');
-assert.equal(panel.overlay.cancel, false, 'only Done');
-panel.dismiss(true);
+assert.ok(texts({children: [asked.text].flat().filter(Boolean)}).includes('Temp-12345ab'), 'admins: password shown once, with Copy');
+assert.ok(texts({children: [asked.text].flat().filter(Boolean)}).includes('Copy'));
+assert.equal(asked.cancel, null, 'only Done');
+answer(true);
 await saving3;
 console.log('Panel: sign-in QR after a new password (password as fallback), admins get the password, alerts in the list');
 
 // The Users list only names the role; it's changed in the user's editor, where saving asks first.
-panel.editing = null; panel.editingUser = null; panel.overlay = null; panel.tab = 'users';
+panel.editing = null; panel.editingUser = null; panel.tab = 'users';
 panel.render();
 const personRows = () => tags(panel.shadowRoot).filter(n => n.attrs?.class?.includes('person'));
 assert.ok(personRows().length, 'people listed');
@@ -549,7 +592,7 @@ assert.ok(tags(panel.shadowRoot).some(n => n.attrs?.['aria-label'] === 'Role'), 
 console.log('Panel: role shown on user rows, changed only in the user editor');
 
 // Action limits: off by default, validated, saved with the role and marked on the Features tab.
-panel.editing = null; panel.editingUser = null; panel.overlay = null;
+panel.editing = null; panel.editingUser = null;
 panel.data.users = panel.data.users.filter(u => u.id !== 't');
 panel.data.temperature_unit = '°C';
 panel.edit(panel.data.roles[0]);
@@ -568,7 +611,7 @@ const limitCalls = [];
 panel._hass = {callWS: async msg => { limitCalls.push(msg); return msg.type === 'access_manager/state' ? panel.data : {}; }};
 const savingRole = panel.save(panel.editing);
 await new Promise(r => setTimeout(r, 0));
-if (panel.overlay?.kind === 'dialog') panel.dismiss(true);
+if (asked) answer(true);
 await savingRole; await new Promise(r => setTimeout(r, 10));
 assert.deepEqual(limitCalls.find(m => m.type === 'access_manager/save_role').limits, {temp_min: 16, temp_max: 26, light_max: 60});
 
@@ -616,33 +659,28 @@ assert.ok(historyText.includes('Changed Gil') && historyText.includes('Role: Gue
 assert.ok(historyText.some(t => t.startsWith('Until ') && t.length > 6), 'dated change shown with its date');
 console.log('Panel: action limits, role preview, ending-soon extensions and history');
 
-// Explanations sit behind "?": the text is in the button's title (hover), and a tap opens it.
-const nodes = node => typeof node === 'string' || !node ? [] : [node, ...(node.children || []).flatMap(nodes)];
-FakeNode.prototype.remove = function () { panel.shadowRoot.children = panel.shadowRoot.children.filter(c => c !== this); };
+// Explanations sit behind the kit's "?" (the shared help-icon spec; its hover and tap behaviour is
+// tested in the kit). No plain browser tooltips anywhere.
 panel.tab = 'users';
 panel.data.users.push({id: 'a', name: 'Ana', username: 'ana', admin: true, owner: true, active: true});
 panel.render();
-const helpButton = nodes(panel.shadowRoot).find(n => n.attrs?.['aria-label'] === 'About Administrators');
+const helpButton = tags(panel.shadowRoot).find(n => n.attrs?.['aria-label'] === 'About Administrators');
 assert.ok(helpButton, 'Administrators has a "?"');
 const TIP = 'Full access to everything, including settings.';
-assert.equal(helpButton.attrs.title, undefined, 'no plain browser tooltip');
 assert.equal(helpButton.attrs['aria-description'], TIP, 'screen readers get the text');
 assert.ok(!texts(panel.shadowRoot).includes(TIP), 'not shown as text until asked');
-const ev = type => ({pointerType: type, preventDefault() {}, stopPropagation() {}, currentTarget: helpButton});
-helpButton.on.pointerenter(ev('mouse'));
-assert.ok(texts(panel.shadowRoot).includes(TIP), 'hover shows it');
-helpButton.on.pointerdown(ev('mouse')); helpButton.on.click(ev('mouse'));
-assert.ok(texts(panel.shadowRoot).includes(TIP), 'a click changes nothing while hovering');
-helpButton.on.pointerleave(ev('mouse'));
-assert.equal(panel._tip, null, 'leaving closes it, so nothing sticks after a click');
-assert.ok(!texts(panel.shadowRoot).includes(TIP), 'and it is gone from the page');
-helpButton.on.pointerdown(ev('touch')); helpButton.on.click(ev('touch'));
-assert.ok(texts(panel.shadowRoot).includes(TIP), 'a tap shows it on touch screens');
-panel.hideTip(); // what the next tap anywhere or a scroll does
-assert.equal(panel._tip, null);
+const noTitles = () => tags(panel.shadowRoot).filter(n => n.attrs?.title != null).map(n => n.tagName);
+assert.deepEqual(noTitles(), [], 'no plain browser tooltips on the Users page');
 panel.edit(panel.data.roles[0]);
 panel.editing.tab = 'features';
 panel.render();
-assert.ok(nodes(panel.shadowRoot).some(n => n.attrs?.class === 'cols'), 'Features and Limits side by side on wide screens');
+assert.ok(tags(panel.shadowRoot).some(n => n.attrs?.class === 'cols'), 'Features and Limits side by side on wide screens');
 assert.ok(!texts(panel.shadowRoot).includes('Search button and related-items lookup'), 'feature explanations moved behind "?"');
-console.log('Panel: "?" help and two-column layouts');
+for (const tab of ['rooms', 'pages', 'features', 'preview', 'settings']) {
+  panel.editing.tab = tab; panel.render();
+  assert.deepEqual(noTitles(), [], `no plain browser tooltips on ${tab}`);
+  assert.equal(nativeControls().length, 0, `no native controls on ${tab}`);
+}
+panel.editing = null; panel.tab = 'roles'; panel.render();
+assert.deepEqual(noTitles(), [], 'no plain browser tooltips on Roles');
+console.log('Panel: "?" help, no browser tooltips or native controls, two-column layouts');

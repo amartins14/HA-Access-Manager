@@ -1,4 +1,15 @@
 // Access Manager admin panel. Plain web component; all changes go through admin-only websocket commands.
+//
+// Every Home Assistant element (header, tabs, cards, buttons, fields, switches, checkboxes,
+// dropdowns, dialogs, tooltips, icons, picture upload) comes from the shared ha-panel-kit, so the
+// user's theme and customisations apply exactly and an HA change needs only a kit fix. This file
+// creates no ha-* elements and no native controls itself. Only what HA has no element for is drawn
+// here, with HA theme variables: the list rows, the room cards and their level buttons, notices.
+import {
+  el, mdi, adopt, kitCss, loadHa, page, tabs as kitTabs, card, button, iconButton, icon, textField, numberField,
+  switchToggle, checkbox, dropdown, openMenu, ask, sel, tooltip, pictureUpload, helpLabel, helpIcon, hideTip,
+} from './ha-panel-kit-0.5.2/index.js';
+
 const DATA_FOR_PAGE = {history: 'history_data', logbook: 'activity_data'};
 const PAGE_NOTES = {home: 'Home Assistant’s built-in Overview: rooms and summaries, made automatically',
   lovelace: 'Original default dashboard; not in the sidebar, but reachable by its address'};
@@ -44,6 +55,7 @@ const ICONS = {
   // mdi:help-circle-outline: circle and "?" drawn together, so the "?" is always centred.
   help: 'M11,18H13V16H11V18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,6A4,4 0 0,0 8,10H10A2,2 0 0,1 12,8A2,2 0 0,1 14,10C14,12 11,11.75 11,15H13C13,12.75 16,12.5 16,10A4,4 0 0,0 12,6Z',
   calendar: 'M19,19H5V8H19M16,1V3H8V1H6V3H5C3.89,3 3,3.89 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5C21,3.89 20.1,3 19,3H18V1M17,12H12V17H17V12Z',
+  close: 'M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z',
   copy: 'M19,21H8V7H19M19,5H8A2,2 0 0,0 6,7V21A2,2 0 0,0 8,23H19A2,2 0 0,0 21,21V7A2,2 0 0,0 19,5M16,1H4A2,2 0 0,0 2,3V17H4V3H16V1Z',
 };
 // HA's built-in non-admin group ("Users"): every entity, every non-admin page. Shown as a
@@ -296,24 +308,16 @@ function randomPassword() {
 }
 
 const css = `
-:host{display:block;min-height:100%;background:var(--primary-background-color);color:var(--primary-text-color);font-family:var(--paper-font-body1_-_font-family,Roboto,sans-serif)}
-.top{position:sticky;top:0;z-index:2;background:var(--app-header-background-color,var(--primary-background-color));color:var(--app-header-text-color,var(--primary-text-color));border-bottom:1px solid var(--divider-color)}
-.bar{display:flex;align-items:center;gap:8px;height:56px;padding:0 12px;max-width:1200px;margin:0 auto;box-sizing:border-box}
-.bar h1{font-size:20px;font-weight:400;margin:0 0 0 4px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tabs{display:flex;max-width:1200px;margin:0 auto;padding:0 8px;box-sizing:border-box;overflow-x:auto;scrollbar-width:none}
-.tabs::-webkit-scrollbar{display:none}
-.tabs button{flex:none}
+:host{display:flex;flex-direction:column;height:100%;background:var(--primary-background-color);color:var(--primary-text-color);font-family:var(--ha-font-family-body,Roboto,sans-serif)}
+.content{flex:1;min-height:0;overflow:auto}
 .limit{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 16px 12px 16px}
-.limit input{width:72px}
+.limit>.hpk-num,.limit>.hpk-hatext,.limit>.hpk-field{width:120px;flex:none}
 .hentry{padding:12px 16px;border-top:1px solid var(--divider-color)}
-.hentry:first-of-type{border-top:0}
+.hentry:first-child{border-top:0}
 .hentry ul{margin:4px 0 0;padding-left:18px;color:var(--secondary-text-color);font-size:14px;line-height:1.5}
 .pv-room{padding:10px 16px 4px;font-weight:500}
 .pv-row{display:flex;align-items:center;gap:8px;padding:6px 16px 6px 28px}
 .chip.see{background:rgba(127,127,127,.15)}
-
-.tabs button{border:0;background:none;color:var(--secondary-text-color);font:inherit;font-weight:500;padding:12px 16px;cursor:pointer;border-bottom:2px solid transparent;min-height:48px}
-.tabs button[aria-selected=true]{color:var(--primary-color);border-bottom-color:var(--primary-color)}
 main{max-width:1200px;margin:0 auto;padding:16px 16px 64px;box-sizing:border-box;container-type:inline-size}
 main.single>*{max-width:928px;margin-left:auto;margin-right:auto}
 /* Two columns when there's room (single on phones): each .colw is a column; on narrow screens its
@@ -331,76 +335,47 @@ main.single>*{max-width:928px;margin-left:auto;margin-right:auto}
   .vgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:0 12px 8px;align-items:start}
   .vgrid>.vroom{margin:0}
 }
-/* "?" next to a setting or section: the explanation shows on hover and in a popover on tap. */
-.hl{display:inline-flex;align-items:center;gap:6px;max-width:100%;vertical-align:top}
-.hl>span{min-width:0}
-.help{position:relative;flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;margin:0;border:0;border-radius:50%;background:none;color:var(--secondary-text-color);cursor:pointer;-webkit-tap-highlight-color:transparent}
-.help svg{display:block;width:18px;height:18px;fill:currentColor}
-.help::after{content:'';position:absolute;inset:-11px}
-.help:hover{color:var(--primary-color)}
-.help:focus-visible{color:var(--primary-color);outline:2px solid var(--primary-color);outline-offset:2px}
-.tip{position:fixed;z-index:12;pointer-events:none;width:min(300px,calc(100vw - 16px));box-sizing:border-box;background:var(--card-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.3);padding:12px 14px;font-size:14px;line-height:1.45}
-.card{background:var(--card-background-color);border-radius:var(--ha-card-border-radius,12px);border:1px solid var(--divider-color);margin:0 0 16px;overflow:hidden}
-.head{display:flex;gap:12px;align-items:flex-start;padding:16px 16px 12px}
-.head h2{font-size:17px;font-weight:500;margin:2px 0 4px}
-.head p{margin:0;font-size:14px;line-height:1.4;color:var(--secondary-text-color)}
-.icon{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:rgba(var(--rgb-primary-color,3,169,244),.15);color:var(--primary-color)}
-.icon svg,.ibtn svg,.btn svg,.chev{width:24px;height:24px;fill:currentColor}
-.group{padding:16px 16px 4px;font-size:13px;font-weight:500;text-transform:uppercase;letter-spacing:.05em;color:var(--secondary-text-color);border-top:1px solid var(--divider-color)}
+/* Cards are HA's own (through the kit); their rows run edge to edge. */
+.hpk-card{display:block;margin:0 0 16px;overflow:hidden}
+.flush>.hpk-card-body{padding:0}
+.flush>.hpk-card-head{padding-bottom:12px}
+.hpk-card-body>.row:first-child,.hpk-card-body>.csub+.row{border-top:0}
+.csub{padding:0 16px 8px;font-size:13px;color:var(--secondary-text-color)}
+.chev{width:24px;height:24px;fill:currentColor;color:var(--secondary-text-color);flex:none}
+.group{display:flex;align-items:center;gap:12px;padding:16px 16px 4px;font-size:13px;font-weight:500;text-transform:uppercase;letter-spacing:.05em;color:var(--secondary-text-color);border-top:1px solid var(--divider-color)}
 .row{display:flex;align-items:center;gap:12px;padding:10px 16px;min-height:52px;box-sizing:border-box;flex-wrap:wrap;border-top:1px solid var(--divider-color)}
-.head+.row,.group+.row{border-top:0}
+.group+.row{border-top:0}
+.group>ha-checkbox,.group>.hpk-checkrow{text-transform:none;letter-spacing:0;font-size:14px;color:var(--primary-text-color)}
 .grow{flex:1;min-width:140px}
 .title{font-weight:500;overflow-wrap:anywhere}
 .sub{font-size:13px;color:var(--secondary-text-color);overflow-wrap:anywhere;margin-top:2px}
 .sub.warn{color:var(--warning-color,#ffa600)}
-.avatar{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:500;background:var(--secondary-background-color);color:var(--secondary-text-color)}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.avatar{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:500;background:var(--secondary-background-color);color:var(--secondary-text-color);overflow:hidden}
+.avatar img{width:100%;height:100%;object-fit:cover}
 .chip,.badge{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--secondary-background-color);color:var(--secondary-text-color);white-space:nowrap}
 .chip.off{color:var(--warning-color,#ffa600)}
-select,input[type=text],input[type=search]{font:inherit;color:inherit;background:var(--secondary-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:8px 10px;min-height:44px;box-sizing:border-box;max-width:100%}
-input[type=text],input[type=search]{width:100%}
-label.field{display:block;font-size:13px;color:var(--secondary-text-color);margin-bottom:6px}
-.btn,.ibtn{font:inherit;font-weight:500;border:1px solid var(--divider-color);background:var(--card-background-color);color:inherit;border-radius:8px;padding:8px 16px;min-height:40px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
-.btn.primary{background:var(--primary-color);border-color:var(--primary-color);color:var(--text-primary-color,#fff)}
-.btn.danger{color:var(--error-color,#db4437)}
-.btn.text{border-color:transparent;background:none;color:var(--primary-color);padding:6px 10px;min-height:32px}
-.btn:disabled{opacity:.5;cursor:default}
-.ibtn{border:0;background:none;padding:8px;border-radius:50%;min-height:40px;color:inherit}
-.person .ibtn{color:var(--secondary-text-color)}
-.ibtn:hover{background:var(--secondary-background-color)}
-.head.clickable{align-items:center}
+.chip.on,.badge.on{background:rgba(var(--rgb-primary-color,3,169,244),.15);color:var(--primary-color)}
+.chip.bad{color:var(--error-color,#db4437)}
+.fieldlabel{display:block;font-size:13px;color:var(--secondary-text-color);margin-bottom:6px}
 .status{margin:0 0 16px;padding:12px 16px;border-radius:8px;font-size:14px;background:rgba(var(--rgb-success-color,67,160,71),.15)}
 .status.error{background:rgba(var(--rgb-error-color,219,68,55),.15);color:var(--error-color,#db4437)}
 .notice{margin:0 0 16px;padding:12px 16px;border-radius:8px;font-size:14px;background:rgba(var(--rgb-warning-color,255,166,0),.15)}
 .empty{padding:16px;color:var(--secondary-text-color)}
 .clickable{cursor:pointer}
 .clickable:hover,.clickable:focus-visible{background:var(--secondary-background-color);outline:none}
-.chev{color:var(--secondary-text-color);flex:none}
 .listhead{display:flex;align-items:center;gap:12px;margin:0 4px 12px}
-.switch{appearance:none;width:44px;height:24px;border-radius:12px;background:var(--disabled-color,#888);position:relative;cursor:pointer;margin:0;flex:none;transition:background .15s}
-.switch::after{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}
-.switch:checked{background:var(--primary-color)}
-.switch:checked::after{left:23px}
-.switch:disabled{opacity:.4;cursor:default}
-.switch:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
-.switch:indeterminate{background:var(--primary-color);opacity:.55}
-.switch:indeterminate::after{left:13px}
-.group{display:flex;align-items:center;gap:12px;padding-right:16px}
-.group .switch{text-transform:none}
+.listhead.end{justify-content:flex-end}
 .row.option{padding-left:32px}
-label.grow{cursor:pointer}
-.pad{padding:0 16px 16px}
+.pad{padding:16px}
 /* Visibility: one coloured level button per row; rooms are cards that open into an inset panel. */
 .vtools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:0 16px 12px}
-.vtools input{flex:1;min-width:200px;width:auto}
+.vtools>.hpk-hatext,.vtools>.hpk-field{flex:1;min-width:200px;width:auto}
 .vfloor{display:flex;align-items:center;gap:12px;padding:14px 16px 8px;font-size:12px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--secondary-text-color)}
 .vfloor .lvl{text-transform:none;letter-spacing:0}
 .vroom{margin:0 12px 8px;border:1px solid var(--divider-color);border-radius:12px;overflow:hidden}
 .vroom.open{border-color:rgba(var(--rgb-primary-color,3,169,244),.45)}
 .vlist{padding-bottom:8px}
 .vrow{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 14px;min-height:54px;box-sizing:border-box}
-.vrow.clickable{cursor:pointer}
-.vrow.clickable:hover,.vrow.clickable:focus-visible{background:var(--secondary-background-color);outline:none}
 .vname{font-weight:500;overflow-wrap:anywhere}
 .vrow .sub{margin-top:1px}
 .nest{background:var(--secondary-background-color);border-top:1px solid var(--divider-color);padding:2px 0}
@@ -422,19 +397,8 @@ label.grow{cursor:pointer}
 .lvl:disabled{opacity:.5;cursor:default}
 .lvl:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
 @media (max-width:600px){.vroom{margin:0 8px 8px}.nest .vrow{padding-left:16px}.vrow .grow,.vfloor .grow{min-width:0;overflow-wrap:anywhere}.lvl{gap:4px}}
-.tabs{overflow-x:auto;scrollbar-width:none}
-.tabs::-webkit-scrollbar{display:none}
-.tabs button{white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:6px}
-.tabs .count{font-size:12px;font-weight:400;opacity:.75}
-.tabs .count.need{color:var(--warning-color,#ffa600);opacity:1}
-.tabs .dot{width:7px;height:7px;border-radius:50%;background:var(--primary-color);flex:none}
-@media (max-width:600px){.tabs.editor button{flex:none;padding:12px 14px}}
-.chead{display:flex;align-items:center;gap:12px;padding:14px 16px 10px}
-.ctitle{font-size:16px;font-weight:500}
-.chead .sub{margin-top:2px}
-.hint{margin:0;padding:0 16px 12px;font-size:13px;color:var(--secondary-text-color);line-height:1.4}
-.listhead.end{justify-content:flex-end}
-.badge.on{background:rgba(var(--rgb-primary-color,3,169,244),.15);color:var(--primary-color)}
+.tabcount{font-size:12px;font-weight:400;opacity:.75;margin-left:6px}
+.tabcount.need{color:var(--warning-color,#ffa600);opacity:1}
 .warn-text{color:var(--warning-color,#ffa600)}
 .secretbox{display:flex;gap:8px;align-items:center;margin-top:12px;padding:12px;border-radius:12px;background:var(--secondary-background-color)}
 .secretbox .secret{flex:1;font-size:18px}
@@ -442,6 +406,7 @@ label.grow{cursor:pointer}
 .qr.expired{opacity:.15}
 .qrinfo{text-align:center;color:var(--secondary-text-color);font-size:14px;min-height:20px}
 .qrhost{text-align:center;color:var(--secondary-text-color);font-size:12px;overflow-wrap:anywhere}
+.qrmore{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin-top:12px}
 .roleline .off{color:var(--warning-color,#ffa600)}
 .row.nowrap{flex-wrap:nowrap}
 .chipline{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
@@ -449,99 +414,37 @@ label.grow{cursor:pointer}
 /* HA's own icons for rooms, floors and pages, in a soft circle like HA's area and dashboard lists. */
 .vicon{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--secondary-background-color);color:var(--secondary-text-color);--mdc-icon-size:20px}
 .vroom.open>.vrow .vicon{background:rgba(var(--rgb-primary-color,3,169,244),.15);color:var(--primary-color)}
-.vfloor ha-icon{--mdc-icon-size:18px;color:var(--secondary-text-color);flex:none}
+.vfloor>ha-icon,.vfloor>.hpk-icon{--mdc-icon-size:18px;color:var(--secondary-text-color);flex:none}
 .row>.vicon{margin-right:-2px}
 .row.builtin{background:rgba(var(--rgb-primary-color,3,169,244),.04)}
 .danger-zone{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:16px}
-input[type=password],input[type=datetime-local],input[type=number]{font:inherit;color:inherit;background:var(--secondary-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:8px 10px;min-height:44px;box-sizing:border-box;width:100%;max-width:100%}
-input[type=number]{width:96px}
+.danger-zone+.danger-zone{border-top:1px solid var(--divider-color)}
 .fields{display:flex;flex-wrap:wrap;gap:12px 16px;padding:0 16px 16px}
-.fields>div{flex:1;min-width:200px}
-.pw{display:flex;gap:8px;align-items:center}
-.pw input{flex:1;min-width:0}
+.fields>*{flex:1;min-width:200px}
+.fields.dates{flex-direction:column;padding-top:12px;gap:16px}
+.pw{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pw>.hpk-hatext,.pw>.hpk-field{flex:1;min-width:180px}
 .secret{font-family:var(--code-font-family,monospace);font-size:16px;letter-spacing:.03em;overflow-wrap:anywhere}
 .quick{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 12px}
-.chip.on{background:rgba(var(--rgb-primary-color,3,169,244),.15);color:var(--primary-color)}
-.chip.bad{color:var(--error-color,#db4437)}
-.avatar{overflow:hidden}
-.avatar img{width:100%;height:100%;object-fit:cover}
-.avatar.big{width:72px;height:72px;font-size:28px}
-.picture{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:0 16px 16px}
-/* Dropdown button and its menu: drawn by the panel so they follow the HA theme everywhere. */
-.dd{font:inherit;color:inherit;background:var(--secondary-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:8px 8px 8px 12px;min-height:44px;box-sizing:border-box;display:inline-flex;align-items:center;gap:8px;cursor:pointer;max-width:100%;text-align:left}
-.dd span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dd svg{width:20px;height:20px;fill:var(--secondary-text-color);flex:none}
-.dd:disabled{opacity:.5;cursor:default}
-.dd.wide{width:100%}
-.dd:focus-visible,.tri:focus-visible,.cal button:focus-visible,.menu button:focus-visible{outline:2px solid var(--primary-color);outline-offset:1px}
-.scrim{position:fixed;inset:0;z-index:10;background:transparent}
-.scrim.dim{background:rgba(0,0,0,.45)}
-.menu{position:fixed;z-index:11;background:var(--card-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.3);padding:6px 0;max-height:min(360px,60vh);overflow:auto;min-width:180px;box-sizing:border-box}
-.menu button{display:flex;flex-direction:column;align-items:flex-start;width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;padding:10px 16px;cursor:pointer;min-height:44px}
-.menu button:hover,.menu button:focus{background:var(--secondary-background-color);outline:none}
-.menu button[aria-selected=true]{color:var(--primary-color);font-weight:500}
-.menu button small{color:var(--secondary-text-color);font-size:12px;font-weight:400}
-.dialog{position:fixed;z-index:11;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;background:var(--card-background-color);color:var(--primary-text-color);border-radius:var(--ha-dialog-border-radius,24px);box-shadow:0 12px 40px rgba(0,0,0,.4);padding:24px}
-.dialog h2{margin:0 0 12px;font-size:20px;font-weight:400}
-.dialog p{margin:0 0 8px;line-height:1.45;color:var(--secondary-text-color)}
-.dialog ul{margin:8px 0 0;padding-left:20px;line-height:1.6}
-.dialog .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px;flex-wrap:wrap}
-.dcheck{display:flex;gap:12px;align-items:flex-start;margin-top:16px;padding:12px;border-radius:12px;background:var(--secondary-background-color);cursor:pointer}
-.dcheck input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--primary-color);flex:none}
-.dcheck>span{display:flex;flex-direction:column;gap:2px}
-.btn.danger.fill{background:var(--error-color,#db4437);border-color:var(--error-color,#db4437);color:#fff}
-@media (max-width:600px){.menu.sheet{left:0!important;right:0!important;bottom:0!important;top:auto!important;width:100%!important;border-radius:16px 16px 0 0;max-height:70vh;padding-bottom:16px}}
-/* Date and time picker. */
-.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin:8px 0}
-.cal span{font-size:12px;text-align:center;color:var(--secondary-text-color);padding:4px 0}
-.cal button{font:inherit;border:0;background:none;color:inherit;border-radius:50%;aspect-ratio:1;cursor:pointer;min-height:36px}
-.cal button:hover{background:var(--secondary-background-color)}
-.cal button.today{box-shadow:inset 0 0 0 1px var(--primary-color)}
-.cal button.picked{background:var(--primary-color);color:var(--text-primary-color,#fff)}
-.cal button:disabled{opacity:.35;cursor:default}
-.month{display:flex;align-items:center;gap:8px}
-.month strong{flex:1;font-weight:500;text-align:center}
-.time{display:flex;align-items:center;gap:8px;justify-content:center}
-.time input{width:64px;text-align:center;font:inherit;font-size:20px;color:inherit;background:var(--secondary-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:6px;min-height:44px;box-sizing:border-box}
-/* "All" checkbox for a whole section or group: square, labelled, unlike the round switches of single options. */
-.tri{display:inline-flex;align-items:center;gap:8px;font:inherit;font-size:14px;font-weight:500;color:var(--primary-color);background:none;border:1px solid var(--divider-color);border-radius:8px;padding:6px 12px 6px 8px;cursor:pointer;min-height:36px;text-transform:none;letter-spacing:0;flex:none}
-.tri i{width:18px;height:18px;border-radius:4px;border:2px solid var(--primary-color);display:grid;place-items:center;box-sizing:border-box}
-.tri i svg{width:14px;height:14px;fill:var(--text-primary-color,#fff)}
-.tri[aria-checked=true] i,.tri[aria-checked=mixed] i{background:var(--primary-color)}
-.filter{padding:0 16px 12px}
+.picture{display:flex;align-items:center;gap:8px;padding:0 16px 16px}
+.picture>:first-child{flex:1;min-width:0}
+.datewrap{display:flex;align-items:center;gap:4px}
+.datewrap>:first-child{flex:1;min-width:0}
+.hl{display:inline-flex}
 @media (max-width:600px){
   main{padding:12px 12px 64px}
-  .tabs button{flex:1}
-  .level .grow{flex-basis:100%}
-  .bar .btn.primary{padding:8px 14px}
-  .person select,.person>div>.dd{margin-left:52px}
   .row.person{flex-wrap:nowrap}
   .row.person .grow{min-width:0}
   .row.person>.chev{display:none}
 }
 `;
 
-function el(tag, attrs = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(attrs)) {
-    if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
-    else if (value === true) node.setAttribute(key, '');
-    else if (value !== false && value != null) node.setAttribute(key, value);
-  }
-  node.append(...children.flat(Infinity).filter(child => child != null));
-  return node;
-}
+// An MDI path as an inline icon, for the panel's own rows and level buttons.
+const svg = (path, cls) => mdi(path, cls ? {class: cls} : {});
 
-function svg(path, cls) {
-  const node = document.createElementNS ? document.createElementNS('http://www.w3.org/2000/svg', 'svg') : document.createElement('svg');
-  node.setAttribute('viewBox', '0 0 24 24');
-  node.setAttribute('aria-hidden', 'true');
-  if (cls) node.setAttribute('class', cls);
-  const p = document.createElementNS ? document.createElementNS('http://www.w3.org/2000/svg', 'path') : document.createElement('path');
-  p.setAttribute('d', path);
-  node.append(p);
-  return node;
-}
+// Local "YYYY-MM-DDTHH:MM" drafts <-> HA's datetime selector ("YYYY-MM-DD HH:MM:SS", local time).
+const toSelector = value => value ? `${value.replace('T', ' ')}:00` : null;
+const fromSelector = value => value ? String(value).slice(0, 16).replace(' ', 'T') : '';
 
 
 function plural(count, word, many = `${word}s`) {
@@ -552,51 +455,52 @@ class AccessManagerPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({mode: 'open'});
+    adopt(this.shadowRoot, kitCss);
     this.tab = 'users';
     this.data = null;
     this.editing = null;
     this.editingUser = null;
-    this.overlay = null;  // The open dropdown, date picker or dialog (drawn by the panel, themed).
+    this.signin = null;  // The open sign-in code dialog's state.
     this.message = {text: 'Loading…', error: false};
-    this.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && this.overlay) { event.preventDefault(); this.dismiss(); }
-    });
+    // The kit's dialog and menu; tests put stand-ins here.
+    this.askImpl = ask;
+    this.menuImpl = openMenu;
   }
 
-  // Overlays ------------------------------------------------------------------------------
-  dismiss(result = false) {
-    const overlay = this.overlay;
-    this.overlay = null;
-    this.render();
-    overlay?.resolve?.(result);
-    overlay?.anchor?.focus?.();
-  }
-
-  // A themed confirmation dialog; resolves true when confirmed.
+  // HA's own confirmation dialog, through the kit; resolves true when confirmed.
+  // `secret` shows a value with a Copy button; `cancel: false` leaves only the confirm button.
   ask({title, text, items, confirm = 'Confirm', danger = false, check = null, secret = null, cancel = true}) {
-    return new Promise(resolve => {
-      this.overlay = {kind: 'dialog', title, text, items, confirm, danger, check, secret, cancel, resolve};
-      this.render();
-      this.shadowRoot.querySelector?.('.dialog .confirm')?.focus?.();
-    });
+    const body = secret ? [text ? el('div', {}, text) : null, this.secretBox(secret)] : text;
+    return this.askImpl(this.shadowRoot, {title, text: body, items, confirm, danger, check, cancel: cancel ? 'Cancel' : null});
   }
 
-  // A themed dropdown: a button that opens the panel's own menu.
-  dropdown(value, options, onPick, {label, disabled = false, wide = false} = {}) {
-    const current = options.find(option => option.value === value);
-    return el('button', {type: 'button', class: `dd${wide ? ' wide' : ''}`, 'aria-label': label, 'aria-haspopup': 'listbox',
-      disabled, onclick: event => { event.stopPropagation(); this.openMenu(event.currentTarget, options, value, onPick, label); }},
-      el('span', {}, current ? current.label : 'Choose…'), svg(ICONS.down));
+  // A value shown once (a new password), with a Copy button.
+  secretBox(secret) {
+    const copy = button('Copy', {appearance: 'outlined', onClick: async e => {
+      const target = e.currentTarget;
+      const done = text => { target.textContent = text; };
+      try { await navigator.clipboard.writeText(secret); done('Copied'); return; } catch (err) { /* blocked */ }
+      // Fallback for browsers or app views that block the clipboard API: a hidden, off-screen
+      // field that is never shown, only used to copy.
+      const area = document.createElement('textarea');
+      area.value = secret;
+      area.setAttribute('readonly', '');
+      area.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+      document.body.append(area);
+      area.select();
+      const copied = document.execCommand?.('copy');
+      area.remove();
+      done(copied ? 'Copied' : 'Select and copy');
+    }});
+    return el('div', {class: 'secretbox'}, el('span', {class: 'secret'}, secret), copy);
   }
 
-  openMenu(anchor, options, value, onPick, label) {
-    this.overlay = {kind: 'menu', anchor, rect: anchor.getBoundingClientRect?.(), options, value, onPick, label};
-    this.render();
-    const items = [...(this.shadowRoot.querySelectorAll?.('.menu button') || [])];
-    (items.find(item => item.getAttribute('aria-selected') === 'true') || items[0])?.focus?.();
+  // HA's own dropdown, through the kit.
+  dropdown(value, options, onPick, {label, disabled = false} = {}) {
+    return dropdown({options, value, onChange: onPick, label, disabled});
   }
 
-  // One button for a room's, device's or entity's level: coloured by level, opening a menu.
+  // One button for a room's, device's or entity's level: coloured by level, opening the kit's menu.
   // A room or device whose insides differ shows the highest level inside, dashed, with "some".
   levelButton(value, {label, onPick, prefix, mixed = false, some = false} = {}) {
     const names = {none: 'Hidden', read: 'See', control: 'Control'};
@@ -610,208 +514,56 @@ class AccessManagerPanel extends HTMLElement {
     const current = some || mixed ? null : value;
     const described = `${label}: ${text}${some ? ' for some of it' : ''}`;
     return el('button', {type: 'button', class: `lvl lvl-${mixed ? 'mixed' : value}${some ? ' follows' : ''}`, 'aria-haspopup': 'listbox',
-      'aria-label': described, title: described, disabled: this.editing && !this.editing.editable,
-      onclick: event => { event.stopPropagation(); this.openMenu(event.currentTarget, options, current, onPick, label); }},
+      'aria-label': described, disabled: this.editing && !this.editing.editable,
+      onclick: event => { event.stopPropagation(); this.menuImpl(event.currentTarget, options, current, onPick, label); }},
       mixed ? null : svg(icons[value]), prefix ? el('span', {class: 'pre'}, prefix) : null, el('span', {}, text),
       some ? el('small', {}, 'some') : null, svg(ICONS.down, 'caret'));
   }
 
-  // A label with its "?" after it, both centred on one line (the shared help-icon spec).
-  labelled(text, help, about) {
-    return help ? el('span', {class: 'hl'}, el('span', {}, text), this.help(help, about)) : text;
+  // A label with its "?" after it, both centred on one line (the shared help-icon spec, from the kit).
+  labelled(text, help) {
+    return help ? helpLabel(text, help) : text;
   }
 
-  // A small "?" that explains a setting or section. With a mouse it shows while hovered (and
-  // while focused, for keyboards); clicking leaves nothing open. On touch screens a tap shows it
-  // until the next tap anywhere or a scroll. It's drawn outside render(), so redraws close it.
+  // A small "?" that explains a setting or section.
   help(text, about = 'this') {
-    if (!text) return null;
-    return el('button', {type: 'button', class: 'help', 'aria-label': `About ${about}`, 'aria-description': text,
-      onpointerenter: event => { if (event.pointerType === 'mouse') this.showTip(event.currentTarget, text); },
-      onpointerleave: event => { if (event.pointerType === 'mouse') this.hideTip(); },
-      onfocus: event => { if (!this._tipTouch) this.showTip(event.currentTarget, text); },
-      onblur: () => { if (!this._tipTouch) this.hideTip(); },
-      onpointerdown: event => { this._tipTouch = event.pointerType !== 'mouse'; },
-      onclick: event => {
-        event.preventDefault(); event.stopPropagation();
-        if (!this._tipTouch) return;
-        const anchor = event.currentTarget;
-        if (this._tip?.anchor === anchor) { this.hideTip(); return; }
-        this.showTip(anchor, text);
-        // Closed by the next tap anywhere or a scroll.
-        // A tap on the same "?" is left to its click, which closes it.
-        const close = event => { if (!event?.composedPath?.().includes(anchor)) this.hideTip(); };
-        this._tip.off = () => { globalThis.removeEventListener?.('pointerdown', close, true); globalThis.removeEventListener?.('scroll', close, true); };
-        setTimeout(() => { if (this._tip?.anchor === anchor) {
-          globalThis.addEventListener?.('pointerdown', close, true); globalThis.addEventListener?.('scroll', close, true); } }, 0);
-      }}, svg(ICONS.help));
+    return text ? helpIcon(text, about) : null;
   }
 
-  showTip(anchor, text) {
-    this.hideTip();
-    const r = anchor.getBoundingClientRect?.() || {left: 16, bottom: 80, top: 80};
-    const room = typeof innerWidth === 'undefined' ? 320 : innerWidth;
-    const width = Math.min(300, room - 16);
-    const left = Math.max(8, Math.min(r.left - 12, room - width - 8));
-    const below = typeof innerHeight === 'undefined' || r.bottom < innerHeight * 0.6;
-    const node = el('div', {class: 'tip', role: 'tooltip',
-      style: `left:${left}px;` + (below ? `top:${r.bottom + 8}px` : `bottom:${innerHeight - r.top + 8}px`)}, text);
-    this.shadowRoot.append(node);
-    this._tip = {anchor, node};
+  // HA's picture upload (through the kit). It takes its translations from HA's page; `hass` is
+  // handed over too, for HA versions whose element reads it (kit 0.5.2 has no option for it yet).
+  pictureField(value, onChange) {
+    const field = pictureUpload({value, label: 'Picture', onChange});
+    if (this._hass) field.hass = this._hass;
+    return field;
   }
 
-  hideTip() {
-    const tip = this._tip;
-    if (!tip) return;
-    this._tip = null;
-    tip.off?.();
-    tip.node.remove?.();
-  }
-
-  // A themed date-and-time picker for a local "YYYY-MM-DDTHH:MM" value ('' = empty).
-  datePicker(value, onPick, {label, placeholder, disabled = false} = {}) {
-    return el('button', {type: 'button', class: 'dd wide', 'aria-label': label, 'aria-haspopup': 'dialog', disabled,
-      onclick: event => {
-        const anchor = event.currentTarget;
-        const base = value ? new Date(value) : new Date();
-        if (!value) base.setMinutes(0, 0, 0);
-        this.overlay = {kind: 'date', anchor, label, onPick, picked: value ? new Date(value) : null,
-          view: new Date(base.getFullYear(), base.getMonth(), 1), hour: base.getHours(), minute: base.getMinutes()};
-        this.render();
-      }},
-      el('span', {}, value ? when(fromLocalInput(value)) : placeholder), svg(ICONS.calendar));
-  }
-
-  renderOverlay() {
-    const o = this.overlay;
-    if (!o) return null;
-    if (o.kind === 'dialog') {
-      return [el('div', {class: 'scrim dim', onclick: () => this.dismiss(false)}),
-        el('div', {class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': o.title},
-          el('h2', {}, o.title), o.text ? el('p', {}, o.text) : null,
-          o.items?.length ? el('ul', {}, o.items.map(item => el('li', {}, item))) : null,
-          o.secret ? el('div', {class: 'secretbox'}, el('span', {class: 'secret'}, o.secret),
-            el('button', {type: 'button', class: 'btn', onclick: async e => {
-              const button = e.currentTarget;
-              try { await navigator.clipboard.writeText(o.secret); button.textContent = 'Copied'; return; } catch (err) { /* blocked */ }
-              // Fallback for browsers or app views that block the clipboard API.
-              const area = document.createElement('textarea');
-              area.value = o.secret;
-              area.setAttribute('readonly', '');
-              area.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
-              document.body.append(area);
-              area.select();
-              const copied = document.execCommand?.('copy');
-              area.remove();
-              button.textContent = copied ? 'Copied' : 'Select and copy';
-            }}, 'Copy')) : null,
-          o.check ? el('label', {class: 'dcheck'},
-            el('input', {type: 'checkbox', checked: o.check.checked, onchange: e => { o.check.checked = e.target.checked; }}),
-            el('span', {}, el('span', {class: 'title'}, o.check.label), o.check.sub ? el('span', {class: 'sub'}, o.check.sub) : null)) : null,
-          el('div', {class: 'actions'},
-            o.cancel ? el('button', {class: 'btn text', onclick: () => this.dismiss(false)}, 'Cancel') : null,
-            el('button', {class: `btn confirm ${o.danger ? 'danger fill' : 'primary'}`, onclick: () => this.dismiss(true)}, o.confirm)))];
-    }
-    if (o.kind === 'signin') {
-      const left = Math.max(0, Math.ceil((o.expires - Date.now()) / 1000));
-      return [el('div', {class: 'scrim dim', onclick: () => this.dismiss(true)}),
-        el('div', {class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': o.title},
-          el('h2', {}, o.title),
-          el('p', {}, this.labelled('Scan with their phone’s camera, then tap Sign in.', 'Works once. It opens in their phone’s browser, not the Home Assistant app.', 'the sign-in code')),
-          o.error ? el('p', {class: 'warn'}, o.error)
-            : o.url ? [el('img', {class: `qr${left ? '' : ' expired'}`, src: qrImage(o.url), alt: `Sign-in code for ${o.name}`}),
-              el('div', {class: 'qrinfo', id: 'qr-left', role: 'timer'}, left ? `Expires in ${left} s` : 'Expired'),
-              el('div', {class: 'qrhost'}, new URL(o.url).host)]
-            : el('div', {class: 'qrinfo'}, 'Making a code…'),
-          o.password ? (o.showPassword ? el('div', {class: 'secretbox'}, el('span', {class: 'secret'}, o.password))
-            : el('div', {style: 'text-align:center'}, el('button', {type: 'button', class: 'btn text',
-              onclick: () => { o.showPassword = true; this.render(); }}, 'Show the password instead'))) : null,
-          el('div', {class: 'actions'},
-            el('button', {class: 'btn text', disabled: !!o.url && left > 0, onclick: () => this.newCode(o)}, 'New code'),
-            el('button', {class: 'btn confirm primary', onclick: () => this.dismiss(true)}, 'Done')))];
-    }
-    if (o.kind === 'menu') {
-      const r = o.rect || {left: 16, bottom: 80, top: 80, width: 200};
-      const below = typeof innerHeight === 'undefined' || r.bottom < innerHeight * 0.6;
-      // Keep the menu on screen: right-align it with its button when it would run off the edge.
-      const width = Math.max(180, r.width);
-      const room = typeof innerWidth === 'undefined' ? Infinity : innerWidth;
-      const left = r.left + width > room - 8 ? Math.max(8, r.left + r.width - width) : Math.max(8, r.left);
-      const style = `left:${left}px;min-width:${width}px;max-width:calc(100vw - 16px);` +
-        (below ? `top:${r.bottom + 4}px` : `bottom:${(typeof innerHeight === 'undefined' ? 0 : innerHeight) - r.top + 4}px`);
-      const move = (event, step) => {
-        const items = [...this.shadowRoot.querySelectorAll('.menu button')];
-        const at = items.indexOf(this.shadowRoot.activeElement);
-        items[(at + step + items.length) % items.length]?.focus();
-        event.preventDefault();
-      };
-      return [el('div', {class: 'scrim', onclick: () => this.dismiss()}),
-        el('div', {class: 'menu sheet', role: 'listbox', 'aria-label': o.label, style,
-          onkeydown: e => e.key === 'ArrowDown' ? move(e, 1) : e.key === 'ArrowUp' ? move(e, -1) : null},
-          o.options.map(option => el('button', {type: 'button', role: 'option', 'aria-selected': String(option.value === o.value),
-            onclick: () => { this.overlay = null; o.onPick(option.value); if (this.overlay === null) this.render(); }},
-            option.label, option.sub ? el('small', {}, option.sub) : null)))];
-    }
-    // Date picker: a month grid (weeks start on Monday) and the time.
-    const view = o.view;
-    const first = (new Date(view.getFullYear(), view.getMonth(), 1).getDay() + 6) % 7;
-    const days = new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate();
-    const today = new Date();
-    const same = (a, b) => a && b && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-    const shift = months => { o.view = new Date(view.getFullYear(), view.getMonth() + months, 1); this.render(); };
-    const clamp = (value, max) => Math.min(max, Math.max(0, Number.parseInt(value, 10) || 0));
-    const finish = () => {
-      const base = o.picked || new Date();
-      const picked = new Date(base.getFullYear(), base.getMonth(), base.getDate(), o.hour, o.minute);
-      this.overlay = null;
-      o.onPick(toLocalInput(picked.toISOString()));
-      if (this.overlay === null) this.render();
-    };
-    return [el('div', {class: 'scrim dim', onclick: () => this.dismiss()}),
-      el('div', {class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': o.label},
-        el('h2', {}, o.label),
-        el('div', {class: 'month'},
-          el('button', {class: 'ibtn', 'aria-label': 'Previous month', onclick: () => shift(-1)}, svg(ICONS.left)),
-          el('strong', {}, view.toLocaleDateString([], {month: 'long', year: 'numeric'})),
-          el('button', {class: 'ibtn', 'aria-label': 'Next month', onclick: () => shift(1)}, svg(ICONS.right))),
-        el('div', {class: 'cal'},
-          WEEKDAYS.map(day => el('span', {}, day)),
-          Array.from({length: first}, () => el('span', {})),
-          Array.from({length: days}, (_, i) => {
-            const date = new Date(view.getFullYear(), view.getMonth(), i + 1);
-            return el('button', {type: 'button', class: `${same(date, today) ? 'today' : ''} ${same(date, o.picked) ? 'picked' : ''}`.trim(),
-              'aria-pressed': String(!!same(date, o.picked)), 'aria-label': date.toLocaleDateString([], {dateStyle: 'full'}),
-              onclick: () => { o.picked = date; this.render(); }}, String(i + 1));
-          })),
-        el('div', {class: 'time'},
-          el('input', {type: 'text', inputmode: 'numeric', maxlength: '2', 'aria-label': 'Hour', value: String(o.hour).padStart(2, '0'),
-            onchange: e => { o.hour = clamp(e.target.value, 23); e.target.value = String(o.hour).padStart(2, '0'); }}),
-          el('strong', {}, ':'),
-          el('input', {type: 'text', inputmode: 'numeric', maxlength: '2', 'aria-label': 'Minute', value: String(o.minute).padStart(2, '0'),
-            onchange: e => { o.minute = clamp(e.target.value, 59); e.target.value = String(o.minute).padStart(2, '0'); }})),
-        el('div', {class: 'actions'},
-          el('button', {class: 'btn text', onclick: () => { this.overlay = null; o.onPick(''); if (this.overlay === null) this.render(); }}, 'Clear'),
-          el('button', {class: 'btn text', onclick: () => this.dismiss()}, 'Cancel'),
-          el('button', {class: 'btn primary', onclick: finish}, 'Done')))];
+  // HA's date-and-time picker (its datetime selector) for a local "YYYY-MM-DDTHH:MM" value
+  // ('' = empty), with a clear button while it holds a date.
+  datePicker(value, onPick, {label, empty, disabled = false} = {}) {
+    const field = sel(this._hass, {datetime: {}}, toSelector(value), v => onPick(fromSelector(v)),
+      {label, helper: value ? null : empty, ariaLabel: label});
+    if (disabled) field.disabled = true;
+    return el('div', {class: 'datewrap'}, field,
+      value && !disabled ? iconButton({path: ICONS.close, label: `Clear ${label}`, onClick: () => onPick('')}) : null);
   }
 
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
-    if (this.menuButton) this.menuButton.hass = hass;
-    if (first) this.load();
+    // HA loads its elements lazily; have them all before the first render (kit rule).
+    if (first) loadHa(hass).catch(() => false).then(() => this.load());
   }
 
-  // HA sets `narrow` on phones, where the sidebar is hidden: show HA's own ☰ button to open it.
+  // HA sets `narrow` on phones, where the sidebar is hidden: the header then shows HA's ☰ button.
   set narrow(narrow) {
     if (this._narrow === narrow) return;
     this._narrow = narrow;
-    if (narrow && !this.menuButton) {
-      this.menuButton = document.createElement('ha-menu-button');
-      this.menuButton.hass = this._hass;
-    }
-    if (this.menuButton) this.menuButton.narrow = narrow;
-    if (this._hass) this.render();
+    if (this.data) this.render();
+  }
+
+  disconnectedCallback() {
+    hideTip();
   }
 
   async call(payload) {
@@ -898,17 +650,6 @@ class AccessManagerPanel extends HTMLElement {
     const draft = this.editing;
     const title = user ? (user.id ? user.name || 'Edit user' : 'New user')
       : draft ? (draft.id ? draft.name || 'Edit role' : 'New role') : 'Access';
-    const top = el('div', {class: 'top'},
-      el('div', {class: 'bar'},
-        editing
-          ? el('button', {class: 'ibtn', 'aria-label': 'Back', title: 'Back', onclick: () => this.close()}, svg(ICONS.back))
-          : this._narrow ? this.menuButton : null,
-        el('h1', {}, title),
-        editing ? el('button', {class: 'btn primary', id: 'save', disabled: user ? !this.canSaveUser() : !this.canSave(),
-          onclick: () => user ? this.saveUser(user) : this.save(draft)}, this.busy ? 'Saving…' : 'Save') : null),
-      editing ? this.editorTabs() : el('div', {class: 'tabs', role: 'tablist'},
-        [['users', 'Users'], ['roles', 'Roles'], ['history', 'History']].map(([id, text]) => el('button', {role: 'tab',
-          'aria-selected': String(this.tab === id), onclick: () => { this.tab = id; this.say(''); this.render(); }}, text))));
     const status = this.message.text ? el('div', {class: `status${this.message.error ? ' error' : ''}`, role: 'status'}, this.message.text) : null;
     // Untested Home Assistant version, or parts of HA that weren't found: shown on every page.
     const compat = this.data?.compat;
@@ -918,20 +659,50 @@ class AccessManagerPanel extends HTMLElement {
     const body = !this.data ? null : user ? this.renderUserEditor() : editing ? this.renderEditor()
       : this.tab === 'users' ? this.renderUsers() : this.tab === 'history' ? this.renderHistory() : this.renderRoles();
     const wide = !!this.data && (user ? user.tab === 'access' : editing || this.tab === 'users');
-    this.hideTip();
-    this.shadowRoot.replaceChildren(el('style', {}, css), top, el('main', {class: wide ? '' : 'single'}, warning, status, body),
-      ...[this.renderOverlay()].flat().filter(Boolean));
+    hideTip();
+    // HA's header: the sidebar button (or Back in an editor), the title, Save, and the tabs.
+    // The page and its scrolling area are kept, so redraws don't lose the scroll position.
+    let save = null;
+    if (editing) {
+      save = button(this.busy ? 'Saving…' : 'Save', {disabled: user ? !this.canSaveUser() : !this.canSave(),
+        onClick: () => user ? this.saveUser(user) : this.save(draft)});
+      save.id = 'save';
+    }
+    const tabRow = editing ? this.editorTabs() : kitTabs({label: 'Access', value: this.tab,
+      tabs: [{id: 'users', label: 'Users'}, {id: 'roles', label: 'Roles'}, {id: 'history', label: 'History'}],
+      onChange: id => { this.tab = id; this.say(''); this.render(); this.scrollTop(); }});
+    this._content ||= el('div', {class: 'content'});
+    this._content.replaceChildren(el('main', {class: wide ? '' : 'single'}, warning, status, body));
+    const opts = {title, hass: this._hass, narrow: !!this._narrow, back: editing ? () => this.close() : null,
+      actions: save ? [save] : [], tabs: tabRow};
+    if (!this._page) {
+      if (!this._style) this._style = el('style', {}, css);
+      this._page = page(opts, this._content);
+      this.shadowRoot.append(this._style, this._page);
+    } else {
+      this._page.refresh(opts, this._content);
+    }
+  }
+
+  // Back to the top of the page, after switching tabs or opening an editor.
+  scrollTop() {
+    if (this._content) this._content.scrollTop = 0;
+  }
+
+  // Keep the header's Save button in step with the draft while typing (no redraw).
+  updateSave() {
+    const save = this.shadowRoot.querySelector?.('#save');
+    if (save) save.disabled = this.editingUser ? !this.canSaveUser() : !this.canSave();
   }
 
   // Tabs of the open editor. Each shows a short count and a dot when it has unsaved changes.
   editorTabs() {
     const draft = this.editingUser || this.editing;
-    const tabs = this.editingUser ? this.userTabs() : this.roleTabs();
-    return el('div', {class: 'tabs editor', role: 'tablist'}, tabs.map(([id, text, count, changed, need]) =>
-      el('button', {role: 'tab', 'aria-selected': String(draft.tab === id), 'aria-label': [text, count, changed ? 'changed' : null].filter(Boolean).join(', '),
-        onclick: () => { draft.tab = id; this.render(); if (typeof window !== 'undefined') window.scrollTo?.(0, 0); }},
-        text, count ? el('span', {class: `count${need ? ' need' : ''}`}, count) : null,
-        changed ? el('span', {class: 'dot', title: 'Changed'}) : null)));
+    const list = this.editingUser ? this.userTabs() : this.roleTabs();
+    return kitTabs({label: 'Editor', value: draft.tab,
+      tabs: list.map(([id, text, count, changed, need]) => ({id, badge: changed ? 'Changed' : false,
+        label: count ? el('span', {}, text, el('span', {class: `tabcount${need ? ' need' : ''}`}, count)) : text})),
+      onChange: id => { draft.tab = id; this.render(); this.scrollTop(); }});
   }
 
   roleTabs() {
@@ -957,13 +728,14 @@ class AccessManagerPanel extends HTMLElement {
   }
 
   haIcon(name, fallback = 'mdi:texture-box') {
-    return el('ha-icon', {icon: name || fallback});
+    return icon(name || fallback);
   }
 
-  // A card's title, with its explanation behind "?"; `sub` is for short facts that change (counts).
-  cardHead(title, help, extra, sub) {
-    return el('div', {class: 'chead'},
-      el('div', {class: 'grow'}, el('div', {class: 'ctitle'}, this.labelled(title, help, title)), sub ? el('div', {class: 'sub'}, sub) : null), extra);
+  // HA's card (through the kit) with its title, the explanation behind "?", `extra` beside the
+  // title (an "All" checkbox) and `sub` for short facts that change (counts). Rows run edge to edge.
+  section({title, help, extra, sub, class: cls} = {}, ...children) {
+    return card({title, help, header: extra, class: ['flush', cls].filter(Boolean).join(' ')},
+      sub ? el('div', {class: 'csub'}, sub) : null, ...children);
   }
 
   renderUsers() {
@@ -987,8 +759,8 @@ class AccessManagerPanel extends HTMLElement {
           el('div', {class: 'title'}, user.name),
           sub ? el('div', {class: 'sub'}, sub) : null,
           this.userChips(user)),
-        el('button', {class: 'ibtn', 'aria-label': label, title: label, disabled: this.busy, onclick: e => { stop(e); setHidden(user, !isHidden); }},
-          svg(isHidden ? ICONS.eye : ICONS.eyeOff)),
+        iconButton({path: isHidden ? ICONS.eye : ICONS.eyeOff, label, disabled: this.busy,
+          onClick: e => { stop(e); setHidden(user, !isHidden); }}),
         el('span', {class: 'badge'}, user.role === 'mixed' ? 'Several groups' : this.roleName(user.role)),
         svg(ICONS.chevron, 'chev'));
     };
@@ -998,21 +770,19 @@ class AccessManagerPanel extends HTMLElement {
     return [
       this.temporaryNotice(),
       el('div', {class: 'listhead end'},
-        el('button', {class: 'btn primary', onclick: () => this.editUser(null)}, svg(ICONS.plus), 'New user')),
+        button('New user', {icon: ICONS.plus, onClick: () => this.editUser(null)})),
       el('div', {class: 'cols'}, el('div', {class: 'colw'},
-      el('section', {class: 'card'},
-        this.cardHead('People'),
+      this.section({title: 'People'},
         people.length ? people.map(personRow) : el('div', {class: 'empty'},
           hidden.length ? 'Everyone is in Hidden users.' : 'No non-admin users yet. Add one with New user.')),
-      hidden.length ? el('section', {class: 'card'},
-        el('div', {class: 'head clickable', role: 'button', tabindex: '0', 'aria-expanded': String(!!open), onclick: toggle,
-          onkeydown: e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle())},
-          el('div', {class: 'grow'}, el('div', {class: 'ctitle'}, this.labelled(`Hidden users (${hidden.length})`, 'Accounts you moved out of the way, such as add-on users. Their access stays the same.', 'Hidden users'))),
+      hidden.length ? this.section({},
+        el('div', {class: 'row clickable', role: 'button', tabindex: '0', 'aria-expanded': String(!!open), onclick: toggle,
+          onkeydown: e => e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle())},
+          el('div', {class: 'grow'}, el('div', {class: 'title'}, this.labelled(`Hidden users (${hidden.length})`, 'Accounts you moved out of the way, such as add-on users. Their access stays the same.'))),
           svg(open ? ICONS.up : ICONS.down, 'chev')),
         open ? hidden.map(personRow) : null) : null),
       el('div', {class: 'colw'}, ending,
-      admins.length ? el('section', {class: 'card'},
-        this.cardHead('Administrators', 'Full access to everything, including settings.'),
+      admins.length ? this.section({title: 'Administrators', help: 'Full access to everything, including settings.'},
         admins.map(user => el('div', {class: 'row clickable nowrap', tabindex: '0', role: 'button', 'aria-label': `Edit ${user.name}`,
           onclick: () => this.editUser(user), onkeydown: e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), this.editUser(user))},
           avatar(user),
@@ -1068,7 +838,7 @@ class AccessManagerPanel extends HTMLElement {
     draft.saved = this.userSnapshot(draft);
     draft.savedParts = this.userParts(draft);
     this.render();
-    if (typeof window !== 'undefined') window.scrollTo?.(0, 0);
+    this.scrollTop();
   }
 
   userParts(draft) {
@@ -1102,11 +872,9 @@ class AccessManagerPanel extends HTMLElement {
     const draft = this.editingUser;
     const locked = draft.owner || draft.self;  // The owner and yourself can't be locked out from here.
     const refresh = () => this.render();
-    const updateSave = () => { const save = this.shadowRoot.querySelector('#save'); if (save) save.disabled = !this.canSaveUser(); };
-    const field = (label, key, attrs = {}) => el('div', {},
-      el('label', {class: 'field', for: `u-${key}`}, label),
-      el('input', {type: 'text', id: `u-${key}`, value: draft[key], ...attrs,
-        oninput: e => { draft[key] = e.target.value; updateSave(); }}));
+    const updateSave = () => this.updateSave();
+    const field = (label, key, opts = {}) => textField({label, value: draft[key], ...opts,
+      onInput: value => { draft[key] = value; updateSave(); }});
     const roleOf = id => this.data.roles.find(role => role.id === id);
     const roleDefault = draft.admin ? null : roleOf(draft.role)?.default_duration;
     const byRole = !draft.admin && !!roleOf(draft.role)?.local_only;  // The role requires Local network only.
@@ -1117,15 +885,18 @@ class AccessManagerPanel extends HTMLElement {
       draft.require && !draft.self, on => { draft.require = on; updateSave(); refresh(); }, draft.self, false, '', null,
       'Their HA app asks them to choose their own password before going on.');
     if (draft.changePassword) {
+      const short = () => !!draft.password && draft.password.length < 8;
+      const warn = el('div', {class: 'sub warn', style: `margin-top:6px${short() ? '' : ';display:none'}`}, 'Use at least 8 characters.');
       password = [el('div', {class: 'fields'}, el('div', {},
-        el('label', {class: 'field', for: 'u-password'}, this.labelled(draft.id ? 'New password' : 'Password', 'Shown once after saving, so you can send it. Access doesn’t keep it.', 'the password')),
+        el('div', {class: 'fieldlabel'}, this.labelled(draft.id ? 'New password' : 'Password', 'Shown once after saving, so you can send it. Access doesn’t keep it.')),
         el('div', {class: 'pw'},
-          el('input', {type: draft.admin ? 'password' : 'text', id: 'u-password', value: draft.password,
-            autocomplete: 'new-password', class: draft.admin ? '' : 'secret',
-            oninput: e => { draft.password = e.target.value; updateSave(); }}),
-          el('button', {type: 'button', class: 'btn', onclick: () => { draft.password = randomPassword(); refresh(); }}, 'Generate'),
-          draft.id ? el('button', {type: 'button', class: 'btn text', onclick: () => { draft.changePassword = false; draft.password = ''; refresh(); }}, 'Cancel') : null),
-        draft.password && draft.password.length < 8 ? el('div', {class: 'sub warn', style: 'margin-top:6px'}, 'Use at least 8 characters.') : null)),
+          // Administrators' passwords are typed hidden; a member's temporary one is shown, to send it.
+          textField({type: draft.admin ? 'password' : 'text', value: draft.password, autocomplete: 'new-password',
+            ariaLabel: draft.id ? 'New password' : 'Password', class: draft.admin ? '' : 'secret',
+            onInput: value => { draft.password = value; warn.style.display = short() ? '' : 'none'; updateSave(); }}),
+          button('Generate', {appearance: 'outlined', onClick: () => { draft.password = randomPassword(); refresh(); }}),
+          draft.id ? button('Cancel', {appearance: 'plain', onClick: () => { draft.changePassword = false; draft.password = ''; refresh(); }}) : null),
+        warn)),
         askNew];
     } else {
       const state = !draft.hadLogin ? 'No login yet'
@@ -1134,72 +905,64 @@ class AccessManagerPanel extends HTMLElement {
       password = el('div', {class: 'row'},
         el('div', {class: 'grow'}, el('div', {class: 'sub'}, 'Password'),
           el('div', {class: `title${draft.temporary ? ' warn-text' : ''}`}, state)),
-        el('button', {type: 'button', class: 'btn', onclick: () => {
-          draft.changePassword = true; draft.password = randomPassword(); draft.require = !draft.admin && !draft.self; refresh(); }},
-          draft.hadLogin ? 'Reset password' : 'Set password'),
+        button(draft.hadLogin ? 'Reset password' : 'Set password', {appearance: 'outlined', onClick: () => {
+          draft.changePassword = true; draft.password = randomPassword(); draft.require = !draft.admin && !draft.self; refresh(); }}),
         draft.id && !draft.admin && !locked && draft.original?.enabled !== false && !this.userDirty()
-          ? el('button', {type: 'button', class: 'btn', title: 'A one-time code that signs their phone’s browser in',
-            onclick: () => this.signIn({id: draft.id, name: draft.name.trim()})}, 'Sign-in QR') : null);
+          ? tooltip(button('Sign-in QR', {appearance: 'outlined', onClick: () => this.signIn({id: draft.id, name: draft.name.trim()})}),
+            'A one-time code that signs their phone’s browser in') : null);
     }
 
     const status = !draft.enabled ? 'Off: they can’t sign in.'
       : draft.ends && new Date(draft.ends) <= new Date() ? 'Ended: they can’t sign in until you move the end date.'
       : draft.starts && new Date(draft.starts) > new Date() ? `They can sign in from ${when(fromLocalInput(draft.starts))}${draft.ends ? ` until ${when(fromLocalInput(draft.ends))}` : ''}.`
       : draft.ends ? `They can sign in until ${when(fromLocalInput(draft.ends))}, then are signed out everywhere.` : 'No time limit.';
-    const dateField = (label, key, placeholder) => el('div', {},
-      el('div', {class: 'field'}, label),
-      this.datePicker(draft[key], value => { draft[key] = value; refresh(); }, {label, placeholder, disabled: locked}));
+    const dateField = (label, key, empty) =>
+      this.datePicker(draft[key], value => { draft[key] = value; refresh(); }, {label, empty, disabled: locked});
     const quick = [[0, 'No end'], ...(roleDefault ? [[roleDefault, `Role default (${durationText(roleDefault)})`]] : []),
       [24, '1 day'], [168, '1 week'], [720, '30 days']];
     const roles = [{id: this.data.full_access, name: HA_DEFAULT}, ...this.data.roles];
 
     if (draft.tab === 'access') return [el('div', {class: 'cols'}, el('div', {class: 'colw'},
-      el('section', {class: 'card'},
-        this.cardHead('Role and permissions'),
+      this.section({title: 'Role and permissions'},
         draft.admin ? null : el('div', {class: 'fields'}, el('div', {},
-          el('div', {class: 'field'}, 'Role'),
+          el('div', {class: 'fieldlabel'}, 'Role'),
           this.dropdown(draft.role, roles.map(option => ({value: option.id, label: option.name,
             sub: option.default_duration ? `Default access: ${durationText(option.default_duration)}` : null})), value => {
             draft.role = value; draft.mixed = false;
             const hours = roleOf(draft.role)?.default_duration;
             if (hours && !locked) this.applyDuration(draft, hours);
             refresh();
-          }, {label: 'Role', wide: true}),
-          draft.mixed ? el('div', {class: 'sub', style: 'margin-top:6px'}, this.labelled('In several groups now', 'Saving gives them only the role picked here.', 'several groups')) : null)),
+          }, {label: 'Role'}),
+          draft.mixed ? el('div', {class: 'sub', style: 'margin-top:6px'}, this.labelled('In several groups now', 'Saving gives them only the role picked here.')) : null)),
         this.toggleRow('Administrator', locked ? 'Can’t be changed for the owner or yourself' : null,
           draft.admin, on => { draft.admin = on; if (on && draft.changePassword) draft.password = ''; refresh(); }, locked,
           false, '', null, 'Full access to everything, including settings.'),
         byRole ? this.toggleRow('Local network only', `Set by the ${this.roleName(draft.role)} role`, true, () => {}, true)
           : this.toggleRow('Local network only', null, draft.local_only,
             on => { draft.local_only = on; refresh(); }, draft.owner, false, '', null, 'They can only sign in from your home network.'))),
-      el('div', {class: 'colw'}, el('section', {class: 'card'},
-        this.cardHead('When they can sign in', 'Outside these dates they’re turned off and signed out everywhere.'),
+      el('div', {class: 'colw'}, this.section({title: 'When they can sign in', help: 'Outside these dates they’re turned off and signed out everywhere.'},
         this.toggleRow('Can sign in', locked ? 'The owner and you are always on' : null,
           draft.enabled, on => { draft.enabled = on; refresh(); }, locked),
-        el('div', {class: 'fields', style: 'padding-top:12px'}, dateField('From', 'starts', 'Now'), dateField('Until', 'ends', 'No end')),
+        el('div', {class: 'fields dates'}, dateField('From', 'starts', 'Empty: from now'), dateField('Until', 'ends', 'Empty: no end')),
         locked ? null : el('div', {class: 'quick'}, quick.map(([hours, text]) =>
-          el('button', {type: 'button', class: 'btn text', onclick: () => { this.applyDuration(draft, hours); refresh(); }}, text))),
+          button(text, {appearance: 'plain', size: 'small', onClick: () => { this.applyDuration(draft, hours); refresh(); }}))),
         el('div', {class: 'row'}, el('div', {class: 'sub'}, status)))))];
 
     return [
-      el('section', {class: 'card'},
-        this.cardHead('Login'),
+      this.section({title: 'Login'},
+        // HA's own picture upload, as in Settings → People: HA stores the picture and crops it round.
         el('div', {class: 'picture'},
-          this.avatar(draft, true, draft.picture),
-          el('label', {class: 'btn'}, draft.picture ? 'Change picture' : 'Add picture',
-            el('input', {type: 'file', accept: 'image/*', style: 'display:none', onchange: e => this.uploadPicture(draft, e.target.files?.[0])})),
-          draft.picture ? el('button', {type: 'button', class: 'btn text', onclick: () => { draft.picture = null; refresh(); }}, 'Remove') : null,
+          this.pictureField(draft.picture, url => { draft.picture = url; refresh(); }),
           this.help(draft.person_id || !draft.id ? 'Shown in the sidebar, on their profile and in Activity.'
             : 'Shown in the sidebar, on their profile and in Activity. Saving a picture also adds them to Settings → People.', 'the picture')),
         el('div', {class: 'fields'},
-          field('Display name', 'name', {maxlength: '60', autocomplete: 'off', placeholder: 'For example: Ana'}),
-          field('Username', 'username', {maxlength: '64', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false',
-            placeholder: 'Lowercase, no spaces'})),
+          field('Display name', 'name', {maxlength: 60, autocomplete: 'off', placeholder: 'For example: Ana'}),
+          field('Username', 'username', {maxlength: 64, autocomplete: 'off', placeholder: 'Lowercase, no spaces'})),
         password),
 
-      draft.id && !locked ? el('section', {class: 'card'}, el('div', {class: 'danger-zone'},
+      draft.id && !locked ? this.section({}, el('div', {class: 'danger-zone'},
         el('div', {class: 'grow'}, el('div', {class: 'title'}, 'Delete user')),
-        el('button', {class: 'btn danger', disabled: this.busy, onclick: () => this.removeUser(draft)}, svg(ICONS.delete), 'Delete'))) : null,
+        button('Delete', {appearance: 'outlined', variant: 'danger', icon: ICONS.delete, disabled: this.busy, onClick: () => this.removeUser(draft)}))) : null,
     ];
   }
 
@@ -1262,21 +1025,6 @@ class AccessManagerPanel extends HTMLElement {
     }
   }
 
-  async uploadPicture(draft, file) {
-    if (!file) return;
-    try {
-      const form = new FormData();
-      form.append('file', file);
-      const response = await this._hass.fetchWithAuth('/api/image/upload', {method: 'POST', body: form});
-      if (!response.ok) throw new Error(`Upload failed (${response.status})`);
-      const {id} = await response.json();
-      draft.picture = `/api/image/serve/${id}/512x512`;
-    } catch (err) {
-      this.say(err.message || 'Could not upload the picture.', true);
-    }
-    this.render();
-  }
-
   async removeUser(draft) {
     // A person can hold phones and presence history: offered ticked only when it has none.
     const trackers = draft.person_trackers || 0;
@@ -1319,13 +1067,13 @@ class AccessManagerPanel extends HTMLElement {
       ...this.data.roles.filter(role => role.editable).map(role => ({value: role.id, label: role.name}))];
     return [
       el('div', {class: 'listhead end'},
-        el('button', {class: 'btn primary', onclick: () => this.edit(null)}, svg(ICONS.plus), 'New role')),
-      el('section', {class: 'card'},
+        button('New role', {icon: ICONS.plus, onClick: () => this.edit(null)})),
+      this.section({},
         el('div', {class: 'row'},
-          el('div', {class: 'grow'}, el('div', {class: 'title'}, this.labelled('New users get', 'The role for users added here or in Settings → People. Administrators keep full access.', 'New users get'))),
+          el('div', {class: 'grow'}, el('div', {class: 'title'}, this.labelled('New users get', 'The role for users added here or in Settings → People. Administrators keep full access.'))),
           this.dropdown(this.defaultRole(), options, roleId => this.setDefaultRole(roleId),
             {label: 'Role for new users', disabled: this.busy}))),
-      el('section', {class: 'card'},
+      this.section({},
         this.builtInRow(),
         this.data.roles.map(role => {
           const users = this.members(role.id);
@@ -1336,8 +1084,8 @@ class AccessManagerPanel extends HTMLElement {
               el('div', {class: 'title'}, role.name, role.editable ? null : el('span', {class: 'chip off', style: 'margin-left:8px'}, 'Custom rules')),
               el('div', {class: 'sub roleline'}, facts.map((fact, i) => [i ? ' · ' : null,
                 fact.off ? el('span', {class: 'off'}, fact.text) : fact.text]))),
-            users.length ? el('span', {class: 'badge', title: users.map(u => u.name).join(', ')}, plural(users.length, 'person', 'people')) : null,
-            this.defaultRole() === role.id ? el('span', {class: 'badge on', title: 'New users get this role'}, 'Default') : null,
+            users.length ? tooltip(el('span', {class: 'badge'}, plural(users.length, 'person', 'people')), users.map(u => u.name).join(', ')) : null,
+            this.defaultRole() === role.id ? tooltip(el('span', {class: 'badge on'}, 'Default'), 'New users get this role') : null,
             svg(ICONS.chevron, 'chev'));
         }),
         this.data.roles.length ? null : el('div', {class: 'empty'}, 'No roles yet. Create one to limit what a person sees.')),
@@ -1362,7 +1110,7 @@ class AccessManagerPanel extends HTMLElement {
     this.editing.saved = this.snapshot(this.editing);
     this.editing.savedParts = this.roleParts(this.editing);
     this.render();
-    if (typeof window !== 'undefined') window.scrollTo?.(0, 0);
+    this.scrollTop();
   }
 
   // What each editor tab holds, for its change dot; together they are the role's snapshot.
@@ -1431,15 +1179,6 @@ class AccessManagerPanel extends HTMLElement {
     }
   }
 
-  filterBox(draft, key, placeholder) {
-    return el('div', {class: 'filter'}, el('input', {type: 'search', id: `filter-${key}`, placeholder, 'aria-label': placeholder,
-      value: draft[key], oninput: event => {
-        draft[key] = event.target.value; this.render();
-        const input = this.shadowRoot.querySelector(`#filter-${key}`);
-        input?.focus(); input?.setSelectionRange(input.value.length, input.value.length);
-      }}));
-  }
-
   // A copy of the role being edited (with any unsaved changes), as a new unsaved role.
   duplicate(draft) {
     const base = draft.name.trim().replace(/ \(\d+\)$/, '') || 'Role';
@@ -1452,13 +1191,12 @@ class AccessManagerPanel extends HTMLElement {
       tab: 'settings', openRooms: new Set(draft.openRooms), openDevices: new Set(draft.openDevices), saved: '', savedParts: {}};
     this.say(`Copied from ${draft.name.trim()}. Change what you need, then save.`);
     this.render();
-    if (typeof window !== 'undefined') window.scrollTo?.(0, 0);
+    this.scrollTop();
   }
 
   renderEditor() {
     const draft = this.editing;
     const refresh = () => this.render();
-    const query = draft.deviceQuery.trim().toLowerCase();
     const devices = this.data.devices || [];
     const deviceById = Object.fromEntries(devices.map(d => [d.id, d]));
     const areaName = Object.fromEntries(this.data.areas.map(a => [a.id, a.name]));
@@ -1553,7 +1291,7 @@ class AccessManagerPanel extends HTMLElement {
         open ? el('div', {class: 'nest'}, members.map(e => entityRow(e))) : null);
     };
     // Search finds rooms, devices and entities anywhere in the home, with where they are.
-    const hits = query ? [
+    const hitsFor = query => query ? [
       ...devices.filter(d => d.name.toLowerCase().includes(query)).map(d => ({device: d})),
       ...this.data.entities.filter(e => e.entity_id.includes(query) || e.name.toLowerCase().includes(query)).map(e => ({entity: e})),
     ].slice(0, 30) : [];
@@ -1577,9 +1315,9 @@ class AccessManagerPanel extends HTMLElement {
     };
     const floors = this.data.floors || [];
     const floorName = Object.fromEntries(floors.map(floor => [floor.id, floor.name]));
-    const shownAreas = this.data.areas.filter(area => !query || area.name.toLowerCase().includes(query) ||
+    const areasFor = query => this.data.areas.filter(area => !query || area.name.toLowerCase().includes(query) ||
       (floorName[area.floor_id] || '').toLowerCase().includes(query));
-    const groups = query ? [[null, shownAreas]] : floors.length
+    const groupsFor = (query, shownAreas) => query ? [[null, shownAreas]] : floors.length
       ? [...floors.map(floor => [floor.name, shownAreas.filter(a => a.floor_id === floor.id), floor.icon || 'mdi:home-floor-0']),
          ['No floor', shownAreas.filter(a => !floorName[a.floor_id]), 'mdi:layers-off-outline']].filter(([, areas]) => areas.length)
       : [[null, shownAreas]];
@@ -1615,44 +1353,54 @@ class AccessManagerPanel extends HTMLElement {
       this.levelButton(noRoomSum.value, {some: noRoomSum.some, label: 'Access to things not in any room',
         onPick: level => cascade(noRoomLeaves, level, `Set everything not in a room to ${NAMES[level]}?`, () => setRooms([null], level))}),
       'mdi:map-marker-off-outline') : null;
-    const pageQuery = draft.pageQuery.trim().toLowerCase();
     const users = draft.id ? this.members(draft.id) : [];
-    const search = el('input', {type: 'search', id: 'device-search', placeholder: 'Search rooms, devices or entities', value: draft.deviceQuery,
-      'aria-label': 'Search rooms, devices or entities', oninput: event => {
-        draft.deviceQuery = event.target.value; refresh();
-        const input = this.shadowRoot.querySelector('#device-search');
-        input.focus(); input.setSelectionRange(input.value.length, input.value.length);
-      }});
+    // Typing in a search box redraws only the list under it, so the box keeps focus.
+    const vlist = el('div', {class: 'vlist'});
+    const drawRooms = () => {
+      const query = draft.deviceQuery.trim().toLowerCase();
+      const hits = hitsFor(query), shownAreas = areasFor(query);
+      vlist.replaceChildren(...[
+        groupsFor(query, shownAreas).map(([floor, areas, icon]) => [floor ? floorHead(floor, areas, icon) : null, el('div', {class: 'vgrid'}, areas.map(roomRow))]),
+        !this.data.areas.length ? el('div', {class: 'empty'}, 'No rooms defined in Home Assistant.') : null,
+        query ? [hits.length ? el('div', {class: 'vfloor'}, 'Devices and entities') : null,
+          hits.length ? el('div', {class: 'vroom open'}, el('div', {class: 'nest', style: 'border-top:0'},
+            hits.map(item => item.device ? deviceRow(item.device, where(item)) : entityRow(item.entity, where(item))))) : null,
+          !hits.length && !shownAreas.length ? el('div', {class: 'empty'}, 'Nothing matches.') : null]
+          : noRoom ? [el('div', {class: 'vfloor'}, 'Elsewhere'), el('div', {class: 'vgrid'}, noRoom)] : null,
+      ].flat(Infinity).filter(Boolean));
+    };
+    const search = textField({type: 'search', value: draft.deviceQuery, placeholder: 'Search rooms, devices or entities',
+      ariaLabel: 'Search rooms, devices or entities', onInput: value => { draft.deviceQuery = value; drawRooms(); }});
     const allPages = on => { this.data.pages.forEach(page => this.setPage(draft, page.url_path, on)); refresh(); };
 
     const notice = draft.editable ? null : el('div', {class: 'notice'},
-      this.labelled('Read-only here', 'This role has rules the editor can’t show, made outside Access Manager.', 'read-only roles'));
-    const nameInput = el('input', {type: 'text', id: 'role-name', value: draft.name, maxlength: '40', placeholder: 'For example: Guest',
-      oninput: event => {
-        draft.name = event.target.value;
-        const save = this.shadowRoot.querySelector('#save');
-        if (save) save.disabled = !this.canSave();
-        const heading = this.shadowRoot.querySelector('.bar h1');
-        if (heading && draft.id) heading.textContent = draft.name || 'Edit role';
-      }});
+      this.labelled('Read-only here', 'This role has rules the editor can’t show, made outside Access Manager.'));
 
-    if (draft.tab === 'pages') return [notice, el('section', {class: 'card'},
-      this.cardHead('Sidebar pages', 'Pages that are off are gone from the sidebar and blocked by address. Their profile page always stays.',
-        this.data.pages.length ? this.master('All pages', this.data.pages.map(page => this.pageOn(draft, page.url_path)), allPages) : null),
-      this.data.pages.length > 8 ? this.filterBox(draft, 'pageQuery', 'Filter pages') : null,
-      this.data.pages.length ? el('div', {class: 'tgrid'}, this.data.pages.filter(page => !pageQuery || page.title.toLowerCase().includes(pageQuery) ||
-        page.url_path.includes(pageQuery)).map(page => {
-        const needs = DATA_FOR_PAGE[page.url_path];
-        const blocked = needs && !draft[needs];
-        return this.toggleRow(page.title,
-          blocked ? `Off with ${DATA_NAME[needs]}; turning it on turns that on too` : null,
-          this.pageOn(draft, page.url_path), on => { this.setPage(draft, page.url_path, on); refresh(); }, false, blocked, '',
-          page.icon || 'mdi:view-dashboard', PAGE_NOTES[page.url_path]);
-      })) : el('div', {class: 'empty'}, 'No pages available to non-admins.'))];
+    if (draft.tab === 'pages') {
+      const grid = el('div', {class: 'tgrid'});
+      const drawPages = () => {
+        const pageQuery = draft.pageQuery.trim().toLowerCase();
+        grid.replaceChildren(...this.data.pages.filter(page => !pageQuery || page.title.toLowerCase().includes(pageQuery) ||
+          page.url_path.includes(pageQuery)).map(page => {
+          const needs = DATA_FOR_PAGE[page.url_path];
+          const blocked = needs && !draft[needs];
+          return this.toggleRow(page.title,
+            blocked ? `Off with ${DATA_NAME[needs]}; turning it on turns that on too` : null,
+            this.pageOn(draft, page.url_path), on => { this.setPage(draft, page.url_path, on); refresh(); }, false, blocked, '',
+            page.icon || 'mdi:view-dashboard', PAGE_NOTES[page.url_path]);
+        }));
+      };
+      drawPages();
+      return [notice, this.section({title: 'Sidebar pages', help: 'Pages that are off are gone from the sidebar and blocked by address. Their profile page always stays.',
+        extra: this.data.pages.length ? this.master('All pages', this.data.pages.map(page => this.pageOn(draft, page.url_path)), allPages) : null},
+      this.data.pages.length > 8 ? el('div', {class: 'vtools'}, textField({type: 'search', value: draft.pageQuery, placeholder: 'Filter pages',
+        ariaLabel: 'Filter pages', onInput: value => { draft.pageQuery = value; drawPages(); }})) : null,
+      this.data.pages.length ? grid : el('div', {class: 'empty'}, 'No pages available to non-admins.'))];
+    }
 
-    if (draft.tab === 'features') return [notice, el('div', {class: 'cols'}, el('div', {class: 'colw'}, el('section', {class: 'card'},
-      this.cardHead('Features', 'Features that are off are hidden in the app and also refused by Home Assistant.',
-        this.master('All features', FLAGS.map(flag => draft[flag]), on => { FLAGS.forEach(flag => { draft[flag] = on; }); refresh(); })),
+    if (draft.tab === 'features') return [notice, el('div', {class: 'cols'}, el('div', {class: 'colw'}, this.section({title: 'Features',
+      help: 'Features that are off are hidden in the app and also refused by Home Assistant.',
+      extra: this.master('All features', FLAGS.map(flag => draft[flag]), on => { FLAGS.forEach(flag => { draft[flag] = on; }); refresh(); })},
       FEATURES.map(([group, items]) => {
         const flags = items.map(([flag]) => flag);
         return [
@@ -1665,90 +1413,100 @@ class AccessManagerPanel extends HTMLElement {
 
     if (draft.tab === 'preview') return [notice, ...this.renderPreview(draft)];
 
-    if (draft.tab === 'settings') return [notice, el('div', {class: 'cols'}, el('div', {class: 'colw'},
-      el('section', {class: 'card'}, el('div', {class: 'pad', style: 'padding-top:16px'},
-        el('label', {class: 'field', for: 'role-name'}, 'Role name'), nameInput,
-        el('div', {class: 'sub', style: 'margin-top:8px'}, users.length ? `Used by ${users.map(u => u.name).join(', ')}`
-          : 'Not given to anyone yet'))),
-      el('section', {class: 'card'},
-        this.cardHead('Default access duration', 'Fills in the end date when a user gets this role. You can still change it per user.'),
-        el('div', {class: 'row'},
-          el('div', {class: 'grow'}, el('div', {class: 'title'}, 'New members can sign in for')),
-          draft.durationUnit === 'none' ? null : el('input', {type: 'number', min: '1', step: '1', value: draft.durationCount,
-            'aria-label': 'Duration', oninput: e => {
-              draft.durationCount = e.target.value;
-              const save = this.shadowRoot.querySelector('#save');
-              if (save) save.disabled = !this.canSave();
-            }}),
-          this.dropdown(draft.durationUnit, [['none', 'No limit'], ...DURATION_UNITS].map(([id, text]) => ({value: id, label: text})),
-            value => { draft.durationUnit = value; refresh(); }, {label: 'Duration unit'})))),
-      el('div', {class: 'colw'}, el('section', {class: 'card'},
-        this.cardHead('Sign-in'),
-        this.toggleRow('Local network only', null, !!draft.local_only, on => { draft.local_only = on; refresh(); }, !draft.editable,
-          false, '', null, 'Every member can only sign in from your home network. Turning it off gives each their own setting back.')),
-      draft.id ? el('section', {class: 'card'},
-        el('div', {class: 'danger-zone'},
-          el('div', {class: 'grow'}, el('div', {class: 'title'}, this.labelled('Duplicate', 'Starts a new role from this one, with your unsaved changes.', 'Duplicate'))),
-          el('button', {class: 'btn', disabled: this.busy, onclick: () => this.duplicate(draft)}, svg(ICONS.copy), 'Duplicate')),
-        el('div', {class: 'danger-zone', style: 'border-top:1px solid var(--divider-color)'},
-          el('div', {class: 'grow'}, el('div', {class: 'title'}, 'Delete'),
-            users.length ? el('div', {class: 'sub'}, `Give ${users.map(u => u.name).join(', ')} another role first`) : null),
-          el('button', {class: 'btn danger', disabled: this.busy || users.length > 0, onclick: () => this.remove(draft)},
-            svg(ICONS.delete), 'Delete'))) : null))];
+    if (draft.tab === 'settings') {
+      const nameInput = textField({label: 'Role name', value: draft.name, maxlength: 40, placeholder: 'For example: Guest',
+        disabled: !draft.editable, onInput: value => { draft.name = value; this.updateSave(); }});
+      return [notice, el('div', {class: 'cols'}, el('div', {class: 'colw'},
+        this.section({}, el('div', {class: 'pad'}, nameInput,
+          el('div', {class: 'sub', style: 'margin-top:8px'}, users.length ? `Used by ${users.map(u => u.name).join(', ')}`
+            : 'Not given to anyone yet'))),
+        this.section({title: 'Default access duration', help: 'Fills in the end date when a user gets this role. You can still change it per user.'},
+          el('div', {class: 'row'},
+            el('div', {class: 'grow'}, el('div', {class: 'title'}, 'New members can sign in for')),
+            draft.durationUnit === 'none' ? null : numberField({value: Number(draft.durationCount) || 1, min: 1, step: 1, label: 'Duration',
+              disabled: !draft.editable, onChange: value => { draft.durationCount = String(value); this.updateSave(); }}),
+            this.dropdown(draft.durationUnit, [['none', 'No limit'], ...DURATION_UNITS].map(([id, text]) => ({value: id, label: text})),
+              value => { draft.durationUnit = value; refresh(); }, {label: 'Duration unit', disabled: !draft.editable})))),
+        el('div', {class: 'colw'}, this.section({title: 'Sign-in'},
+          this.toggleRow('Local network only', null, !!draft.local_only, on => { draft.local_only = on; refresh(); }, !draft.editable,
+            false, '', null, 'Every member can only sign in from your home network. Turning it off gives each their own setting back.')),
+        draft.id ? this.section({},
+          el('div', {class: 'danger-zone'},
+            el('div', {class: 'grow'}, el('div', {class: 'title'}, this.labelled('Duplicate', 'Starts a new role from this one, with your unsaved changes.'))),
+            button('Duplicate', {appearance: 'outlined', icon: ICONS.copy, disabled: this.busy, onClick: () => this.duplicate(draft)})),
+          el('div', {class: 'danger-zone'},
+            el('div', {class: 'grow'}, el('div', {class: 'title'}, 'Delete'),
+              users.length ? el('div', {class: 'sub'}, `Give ${users.map(u => u.name).join(', ')} another role first`) : null),
+            button('Delete', {appearance: 'outlined', variant: 'danger', icon: ICONS.delete, disabled: this.busy || users.length > 0,
+              onClick: () => this.remove(draft)}))) : null))];
+    }
 
-    return [notice, el('section', {class: 'card'},
-      this.cardHead('Rooms and devices', 'Hidden: doesn’t exist for them. See: shown but can’t be used. Control: shown and usable. Open a room to set a device or entity on its own; a dashed button means only some of what’s inside has that level.'),
+    drawRooms();
+    return [notice, this.section({title: 'Rooms and devices', help: 'Hidden: doesn’t exist for them. See: shown but can’t be used. Control: shown and usable. Open a room to set a device or entity on its own; a dashed button means only some of what’s inside has that level.'},
       el('div', {class: 'vtools'}, search,
         this.data.areas.length > 1 ? groupButton(this.data.areas, 'All rooms:', 'Access to all rooms', 'in every room') : null,
         this.data.areas.length > 1 ? newDevicesButton(this.data.areas, 'New devices in every room', 'New devices:') : null),
-      el('div', {class: 'vlist'},
-        groups.map(([floor, areas, icon]) => [floor ? floorHead(floor, areas, icon) : null, el('div', {class: 'vgrid'}, areas.map(roomRow))]),
-        !this.data.areas.length ? el('div', {class: 'empty'}, 'No rooms defined in Home Assistant.') : null,
-        query ? [hits.length ? el('div', {class: 'vfloor'}, 'Devices and entities') : null,
-          hits.length ? el('div', {class: 'vroom open'}, el('div', {class: 'nest', style: 'border-top:0'},
-            hits.map(item => item.device ? deviceRow(item.device, where(item)) : entityRow(item.entity, where(item))))) : null,
-          !hits.length && !shownAreas.length ? el('div', {class: 'empty'}, 'Nothing matches.') : null]
-          : noRoom ? [el('div', {class: 'vfloor'}, 'Elsewhere'), el('div', {class: 'vgrid'}, noRoom)] : null))];
+      vlist)];
   }
 
-  // An "All" checkbox for a whole section or group: checked when all are on, empty when all are
-  // off, and a dash when mixed. Square and labelled, so it can't be mistaken for an option's
-  // round switch. Clicking it from mixed turns everything on.
+  // An "All" checkbox for a whole section or group (HA's checkbox, through the kit): checked when
+  // all are on, empty when all are off, and a dash when mixed. Square and labelled, so it can't be
+  // mistaken for an option's round switch. Clicking it from mixed turns everything on.
   master(label, states, onChange) {
     const all = states.every(Boolean), some = states.some(Boolean);
-    const state = all ? 'true' : some ? 'mixed' : 'false';
-    return el('button', {type: 'button', role: 'checkbox', class: 'tri', 'aria-checked': state, 'aria-label': label, title: label,
-      onclick: event => { event.stopPropagation(); onChange(!all); }},
-      el('i', {}, all ? svg(ICONS.check) : some ? svg(ICONS.dash) : null), 'All');
+    return checkbox({checked: all, mixed: some && !all, label, text: 'All', disabled: this.editing && !this.editing.editable,
+      onChange: () => onChange(!all)});
   }
 
   // `sub` is for state worth seeing at a glance (why it's locked, what it depends on); the
   // explanation goes behind "?" (`help`).
+  // A setting with HA's switch (through the kit).
   toggleRow(title, sub, checked, onChange, disabled = false, warn = false, extraClass = '', icon = null, help = null) {
-    const id = `t${Math.random().toString(36).slice(2)}`;
     return el('div', {class: `row ${extraClass}`.trim()},
       icon ? el('div', {class: 'vicon'}, this.haIcon(icon)) : null,
-      el('label', {class: 'grow', for: id}, el('div', {class: 'title'}, this.labelled(title, help, title)),
+      el('div', {class: 'grow'}, el('div', {class: 'title'}, this.labelled(title, help)),
         sub ? el('div', {class: `sub${warn ? ' warn' : ''}`}, sub) : null),
-      el('input', {type: 'checkbox', role: 'switch', class: 'switch', id, checked, disabled,
-        onchange: e => onChange(e.target.checked)}));
+      switchToggle({checked: !!checked, label: title, disabled, onChange}));
   }
 
-  // A one-time sign-in QR code for a user, valid for 30 seconds; `password` is the temporary
-  // password just set, offered as a fallback.
-  signIn(user, password = null) {
-    return new Promise(resolve => {
-      const o = {kind: 'signin', title: `Sign ${user.name} in`, name: user.name, userId: user.id, password,
-        showPassword: false, url: null, expires: 0, error: '', resolve};
-      this.overlay = o;
-      this.newCode(o);
-    });
+  // A one-time sign-in QR code for a user, valid for 30 seconds, in HA's dialog; `password` is the
+  // temporary password just set, offered as a fallback. Resolves when the dialog is closed.
+  async signIn(user, password = null) {
+    const o = {title: `Sign ${user.name} in`, name: user.name, userId: user.id, password,
+      showPassword: false, url: null, expires: 0, error: '', box: el('div', {class: 'signin'})};
+    this.signin = o;
+    this.drawCode(o);
+    this.newCode(o);
+    try {
+      await this.askImpl(this.shadowRoot, {title: o.title, text: o.box, confirm: 'Done', cancel: null});
+    } finally {
+      clearInterval(this._qrTimer);
+      if (this.signin === o) this.signin = null;
+    }
+  }
+
+  // The inside of the sign-in dialog.
+  drawCode(o) {
+    const left = Math.max(0, Math.ceil((o.expires - Date.now()) / 1000));
+    o.box.replaceChildren(...[
+      el('div', {}, this.labelled('Scan with their phone’s camera, then tap Sign in.', 'Works once. It opens in their phone’s browser, not the Home Assistant app.')),
+      o.error ? el('div', {class: 'sub warn'}, o.error)
+        : o.url ? [el('img', {class: `qr${left ? '' : ' expired'}`, src: qrImage(o.url), alt: `Sign-in code for ${o.name}`}),
+          el('div', {class: 'qrinfo', role: 'timer'}, left ? `Expires in ${left} s` : 'Expired'),
+          el('div', {class: 'qrhost'}, new URL(o.url).host)]
+        : el('div', {class: 'qrinfo'}, 'Making a code…'),
+      o.password && o.showPassword ? el('div', {class: 'secretbox'}, el('span', {class: 'secret'}, o.password)) : null,
+      el('div', {class: 'qrmore'},
+        button('New code', {appearance: 'plain', disabled: !!o.url && left > 0, onClick: () => this.newCode(o)}),
+        o.password && !o.showPassword ? button('Show the password instead', {appearance: 'plain',
+          onClick: () => { o.showPassword = true; this.drawCode(o); }}) : null),
+    ].flat().filter(Boolean));
   }
 
   async newCode(o) {
     clearInterval(this._qrTimer);
     o.url = null; o.error = '';
-    this.render();
+    this.drawCode(o);
     try {
       const {path, expires_in: seconds} = await this.call({type: 'access_manager/sign_in_code', user_id: o.userId});
       o.url = `${window.location.origin}${path}`;
@@ -1756,15 +1514,12 @@ class AccessManagerPanel extends HTMLElement {
     } catch (err) {
       o.error = err.message || 'Couldn’t make a code.';
     }
-    if (this.overlay !== o) return;
-    this.render();
+    if (this.signin !== o) return;
+    this.drawCode(o);
     this._qrTimer = setInterval(() => {
-      if (this.overlay !== o) { clearInterval(this._qrTimer); return; }
-      const left = Math.max(0, Math.ceil((o.expires - Date.now()) / 1000));
-      const label = this.shadowRoot.querySelector('#qr-left');
-      if (left && label) { label.textContent = `Expires in ${left} s`; return; }
-      clearInterval(this._qrTimer);
-      this.render();
+      if (this.signin !== o) { clearInterval(this._qrTimer); return; }
+      this.drawCode(o);
+      if (Date.now() >= o.expires) clearInterval(this._qrTimer);
     }, 1000);
   }
 
@@ -1782,30 +1537,35 @@ class AccessManagerPanel extends HTMLElement {
     const limits = draft.limits;
     const refresh = () => this.render();
     const unit = this.tempUnit();
-    const number = (key, label, attrs = {}) => el('input', {type: 'number', value: limits[key], 'aria-label': label, step: 'any', ...attrs,
-      disabled: !draft.editable, oninput: e => {
-        limits[key] = e.target.value;
-        const save = this.shadowRoot.querySelector('#save');
-        if (save) save.disabled = !this.canSave();
-        const error = this.shadowRoot.querySelector('#limit-error');
-        if (error) error.textContent = limitError(limits);
-      }});
+    const errorBox = el('div', {class: 'sub warn'});
+    const errorRow = el('div', {class: 'row'}, errorBox);
+    const check = () => {
+      const error = limitError(limits);
+      errorBox.textContent = error;
+      errorRow.style.display = error ? '' : 'none';
+      this.updateSave();
+    };
+    // Percentages are whole numbers in HA's number box. Temperatures may be left empty for an
+    // open-ended range, so they're HA's text field with a decimal keypad.
+    const percent = (key, label) => numberField({value: Number(limits[key]) || 1, min: 1, max: 100, step: 1, label,
+      disabled: !draft.editable, onChange: value => { limits[key] = String(value); check(); }});
+    const temp = (key, label) => textField({value: limits[key], ariaLabel: label, inputmode: 'decimal',
+      disabled: !draft.editable, onInput: value => { limits[key] = value.replace(',', '.'); check(); }});
     const row = (flag, title, help, fields) => [
       this.toggleRow(title, null, limits[flag], on => { limits[flag] = on; refresh(); }, !draft.editable, false, 'option', null, help),
       limits[flag] ? el('div', {class: 'limit'}, fields) : null];
     const error = limitError(limits);
-    return el('section', {class: 'card'},
-      this.cardHead('Limits', 'For devices they can control. Requests past a limit are brought back inside it.'),
+    errorBox.textContent = error;
+    errorRow.style.display = error ? '' : 'none';
+    return this.section({title: 'Limits', help: 'For devices they can control. Requests past a limit are brought back inside it.'},
       row('temp', 'Thermostats', 'Keeps the set temperature in a range.', [
-        el('span', {class: 'sub'}, 'Between'), number('temp_min', `Lowest temperature (${unit})`),
-        el('span', {class: 'sub'}, 'and'), number('temp_max', `Highest temperature (${unit})`), el('span', {class: 'sub'}, unit)]),
+        el('span', {class: 'sub'}, 'Between'), temp('temp_min', `Lowest temperature (${unit})`),
+        el('span', {class: 'sub'}, 'and'), temp('temp_max', `Highest temperature (${unit})`), el('span', {class: 'sub'}, unit)]),
       row('light', 'Lights', 'Caps the brightness.', [
-        el('span', {class: 'sub'}, 'Up to'), number('light_max', 'Maximum brightness (%)', {min: '1', max: '100', step: '1'}),
-        el('span', {class: 'sub'}, '%')]),
+        el('span', {class: 'sub'}, 'Up to'), percent('light_max', 'Maximum brightness (%)'), el('span', {class: 'sub'}, '%')]),
       row('volume', 'Speakers and TVs', 'Caps the volume.', [
-        el('span', {class: 'sub'}, 'Up to'), number('volume_max', 'Maximum volume (%)', {min: '1', max: '100', step: '1'}),
-        el('span', {class: 'sub'}, '%')]),
-      el('div', {class: 'row', style: error ? '' : 'display:none'}, el('div', {class: 'sub warn', id: 'limit-error'}, error)));
+        el('span', {class: 'sub'}, 'Up to'), percent('volume_max', 'Maximum volume (%)'), el('span', {class: 'sub'}, '%')]),
+      errorRow);
   }
 
   // What a member would get with the role as it is now in the editor (unsaved changes included),
@@ -1827,15 +1587,14 @@ class AccessManagerPanel extends HTMLElement {
       limits.temp_min != null || limits.temp_max != null ? `Thermostats ${limits.temp_min ?? '…'}–${limits.temp_max ?? '…'} ${unit}` : null,
       limits.light_max != null ? `Lights up to ${limits.light_max}%` : null,
       limits.volume_max != null ? `Volume up to ${limits.volume_max}%` : null].filter(Boolean);
-    const summary = el('section', {class: 'card'},
-      this.cardHead('What members get', 'What someone with this role gets, including your unsaved changes.'),
+    const summary = this.section({title: 'What members get', help: 'What someone with this role gets, including your unsaved changes.'},
       this.factRow('Pages', pages.length ? pages.join(', ') : 'None (only their profile)'),
       this.factRow('Features', on.length ? on.map(text => text[0].toUpperCase() + text.slice(1)).join(', ') : 'None'),
       this.factRow('Limits', limitText.length ? limitText.join(', ') : 'None'),
       draft.local_only ? this.factRow('Sign-in', 'Local network only') : null);
     const pair = second => [el('div', {class: 'cols'}, el('div', {class: 'colw'}, summary), el('div', {class: 'colw'}, second))];
-    if (draft.preview.error) return pair(el('section', {class: 'card'}, el('div', {class: 'empty'}, draft.preview.error)));
-    if (!levels) return pair(el('section', {class: 'card'}, el('div', {class: 'empty'}, 'Loading…')));
+    if (draft.preview.error) return pair(this.section({title: 'Devices'}, el('div', {class: 'empty'}, draft.preview.error)));
+    if (!levels) return pair(this.section({title: 'Devices'}, el('div', {class: 'empty'}, 'Loading…')));
     const byId = Object.fromEntries(this.data.entities.map(e => [e.entity_id, e]));
     const areaName = Object.fromEntries(this.data.areas.map(a => [a.id, a.name]));
     const deviceById = Object.fromEntries((this.data.devices || []).map(d => [d.id, d]));
@@ -1854,8 +1613,7 @@ class AccessManagerPanel extends HTMLElement {
     const count = Object.keys(levels).length;
     const controls = Object.values(levels).filter(level => level === 'control').length;
     const order = [...rooms.keys()].sort((a, b) => a === null ? 1 : b === null ? -1 : (areaName[a] || a).localeCompare(areaName[b] || b));
-    return pair(el('section', {class: 'card'},
-      this.cardHead('Devices', null, null, count ? `${plural(count, 'entity', 'entities')}: ${controls} they can control, ${count - controls} see only` : null),
+    return pair(this.section({title: 'Devices', sub: count ? `${plural(count, 'entity', 'entities')}: ${controls} they can control, ${count - controls} see only` : null},
       count ? order.map(room => [
         el('div', {class: 'pv-room'}, room ? areaName[room] || room : 'No room'),
         [...rooms.get(room).values()].sort((a, b) => a.name.localeCompare(b.name)).map(item => el('div', {class: 'pv-row'},
@@ -1876,13 +1634,15 @@ class AccessManagerPanel extends HTMLElement {
     const people = this.data.users.filter(user => !user.admin && user.status === 'active' && user.ends_at &&
       new Date(user.ends_at).getTime() <= soon);
     if (!people.length) return null;
-    return el('section', {class: 'card first'},
-      this.cardHead('Access ending soon', 'Access that ends within a day. When it ends, they’re signed out everywhere.'),
+    return this.section({title: 'Access ending soon', help: 'Access that ends within a day. When it ends, they’re signed out everywhere.', class: 'first'},
       people.map(user => el('div', {class: 'row nowrap'},
         this.avatar(user),
         el('div', {class: 'grow'}, el('div', {class: 'title'}, user.name), el('div', {class: 'sub'}, `Until ${when(user.ends_at)}`)),
-        [[24, '+1 day'], [168, '+1 week']].map(([hours, text]) => el('button', {class: 'btn text', disabled: this.busy,
-          'aria-label': `Give ${user.name} ${text.slice(1)} more`, onclick: () => this.extend(user, hours)}, text)))));
+        [[24, '+1 day'], [168, '+1 week']].map(([hours, text]) => {
+          const more = button(text, {appearance: 'plain', disabled: this.busy, onClick: () => this.extend(user, hours)});
+          more.setAttribute('aria-label', `Give ${user.name} ${text.slice(1)} more`);
+          return more;
+        }))));
   }
 
   extend(user, hours) {
@@ -1894,15 +1654,14 @@ class AccessManagerPanel extends HTMLElement {
     const entries = this.data.history || [];
     const shown = entries.slice(0, this.historyCount || 50);
     const change = item => typeof item === 'string' ? item : `${item.text} ${when(item.time)}`;
-    return [el('section', {class: 'card'},
-      this.cardHead('Changes', 'Changes made in Access, and what Access did on its own (such as ending someone’s access). Only administrators see this.'),
+    return [this.section({title: 'Changes', help: 'Changes made in Access, and what Access did on its own (such as ending someone’s access). Only administrators see this.'},
       shown.length ? shown.map(entry => el('div', {class: 'hentry'},
         el('div', {class: 'title'}, entry.text),
         el('div', {class: 'sub'}, `${when(entry.at)} · ${entry.by}`),
         entry.changes?.length ? el('ul', {}, entry.changes.map(item => el('li', {}, change(item)))) : null))
         : el('div', {class: 'empty'}, 'No changes yet. Changes you make from now on are listed here.'),
-      entries.length > shown.length ? el('div', {class: 'row'}, el('button', {class: 'btn text', onclick: () => {
-        this.historyCount = shown.length + 50; this.render(); }}, 'Show more')) : null)];
+      entries.length > shown.length ? el('div', {class: 'row'}, button('Show more', {appearance: 'plain', onClick: () => {
+        this.historyCount = shown.length + 50; this.render(); }})) : null)];
   }
 
   async save(draft) {

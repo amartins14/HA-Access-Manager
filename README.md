@@ -13,7 +13,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.12.1-18BCF2?style=for-the-badge" alt="Version 0.12.1">
+  <img src="https://img.shields.io/badge/version-0.13.0-18BCF2?style=for-the-badge" alt="Version 0.13.0">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
   <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -63,7 +63,7 @@ lacks (room and device names, pages, Activity, popups, Assist, search, notificat
 | 👤 **Users** | Create, edit and delete HA users: login, password, picture, administrator, local network only. |
 | ⏱️ **Access windows** | *From* and *Until* dates per user; outside them the user is turned off and signed out everywhere. Roles can set a default length. |
 | 🛡️ **Fails closed** | Turning Access off never unlocks anyone, and new devices stay hidden until a role covers them. |
-| 🎨 **Native feel** | Follows your HA theme with its own menus, date picker and dialogs; works on phones and in the HA apps. |
+| 🎨 **Native feel** | Built from Home Assistant's own buttons, switches, fields, date picker and dialogs, so your theme applies exactly; works on phones and in the HA apps. |
 | 🔎 **Version aware** | Warns in the panel and in Repairs when HA is newer than tested or something it filters has moved. |
 
 <p align="center">
@@ -346,6 +346,7 @@ Source, in `custom_components/access_manager/`:
 | `history.py` | Change history |
 | `sign_in.py` | One-time sign-in codes and their page |
 | `frontend/panel.js`, `frontend/popup.js` | The Access panel; popup and menu adjustments |
+| `frontend/ha-panel-kit-*/` | The shared kit that gives the panel Home Assistant's own elements (vendored, MIT) |
 | `brand/` | The integration icon shown in Home Assistant |
 
 ## Development
@@ -353,7 +354,7 @@ Source, in `custom_components/access_manager/`:
 ```sh
 python -m unittest discover -s tests -p 'test_*.py'   # policy, resolver, windows, versions
 node tests/test_panel.mjs                             # renders the panel without a browser
-node --check custom_components/access_manager/frontend/panel.js
+node --input-type=module --check < custom_components/access_manager/frontend/panel.js
 python tools/package.py                               # build/access-manager-<version>.zip + SHA256SUMS
 ```
 
