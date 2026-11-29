@@ -8,7 +8,7 @@
 import {
   el, mdi, adopt, kitCss, loadHa, page, tabs as kitTabs, card, button, iconButton, icon, textField, numberField,
   switchToggle, checkbox, dropdown, openMenu, ask, sel, tooltip, pictureUpload, helpLabel, helpIcon, hideTip,
-} from './ha-panel-kit-0.5.2/index.js';
+} from './ha-panel-kit-0.5.3/index.js';
 
 const DATA_FOR_PAGE = {history: 'history_data', logbook: 'activity_data'};
 const PAGE_NOTES = {home: 'Home Assistant’s built-in Overview: rooms and summaries, made automatically',
@@ -308,8 +308,7 @@ function randomPassword() {
 }
 
 const css = `
-:host{display:flex;flex-direction:column;height:100%;background:var(--primary-background-color);color:var(--primary-text-color);font-family:var(--ha-font-family-body,Roboto,sans-serif)}
-.content{flex:1;min-height:0;overflow:auto}
+:host{display:block;height:100%;background:var(--primary-background-color);color:var(--primary-text-color);font-family:var(--ha-font-family-body,Roboto,sans-serif)}
 .limit{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 16px 12px 16px}
 .limit>.hpk-num,.limit>.hpk-hatext,.limit>.hpk-field{width:120px;flex:none}
 .hentry{padding:12px 16px;border-top:1px solid var(--divider-color)}
@@ -530,14 +529,6 @@ class AccessManagerPanel extends HTMLElement {
     return text ? helpIcon(text, about) : null;
   }
 
-  // HA's picture upload (through the kit). It takes its translations from HA's page; `hass` is
-  // handed over too, for HA versions whose element reads it (kit 0.5.2 has no option for it yet).
-  pictureField(value, onChange) {
-    const field = pictureUpload({value, label: 'Picture', onChange});
-    if (this._hass) field.hass = this._hass;
-    return field;
-  }
-
   // HA's date-and-time picker (its datetime selector) for a local "YYYY-MM-DDTHH:MM" value
   // ('' = empty), with a clear button while it holds a date.
   datePicker(value, onPick, {label, empty, disabled = false} = {}) {
@@ -671,22 +662,21 @@ class AccessManagerPanel extends HTMLElement {
     const tabRow = editing ? this.editorTabs() : kitTabs({label: 'Access', value: this.tab,
       tabs: [{id: 'users', label: 'Users'}, {id: 'roles', label: 'Roles'}, {id: 'history', label: 'History'}],
       onChange: id => { this.tab = id; this.say(''); this.render(); this.scrollTop(); }});
-    this._content ||= el('div', {class: 'content'});
-    this._content.replaceChildren(el('main', {class: wide ? '' : 'single'}, warning, status, body));
+    const main = el('main', {class: wide ? '' : 'single'}, warning, status, body);
     const opts = {title, hass: this._hass, narrow: !!this._narrow, back: editing ? () => this.close() : null,
       actions: save ? [save] : [], tabs: tabRow};
     if (!this._page) {
       if (!this._style) this._style = el('style', {}, css);
-      this._page = page(opts, this._content);
+      this._page = page(opts, main);
       this.shadowRoot.append(this._style, this._page);
     } else {
-      this._page.refresh(opts, this._content);
+      this._page.refresh(opts, main);
     }
   }
 
   // Back to the top of the page, after switching tabs or opening an editor.
   scrollTop() {
-    if (this._content) this._content.scrollTop = 0;
+    this._page?.scrollToTop?.();
   }
 
   // Keep the header's Save button in step with the draft while typing (no redraw).
@@ -952,7 +942,7 @@ class AccessManagerPanel extends HTMLElement {
       this.section({title: 'Login'},
         // HA's own picture upload, as in Settings → People: HA stores the picture and crops it round.
         el('div', {class: 'picture'},
-          this.pictureField(draft.picture, url => { draft.picture = url; refresh(); }),
+          pictureUpload({value: draft.picture, label: 'Picture', hass: this._hass, onChange: url => { draft.picture = url; refresh(); }}),
           this.help(draft.person_id || !draft.id ? 'Shown in the sidebar, on their profile and in Activity.'
             : 'Shown in the sidebar, on their profile and in Activity. Saving a picture also adds them to Settings → People.', 'the picture')),
         el('div', {class: 'fields'},
