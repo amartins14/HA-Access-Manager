@@ -19,7 +19,7 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr, en
 from custom_components.access_manager.auth_bridge import AuthBridge
 from custom_components.access_manager import guards, registry_filter
 from custom_components.access_manager.roles import FULL_ACCESS
-from custom_components.access_manager.settings import RoleSettings
+from custom_components.access_manager.settings import PROFILE_PARTS, RoleSettings
 from custom_components.access_manager.ws_patch import CommandPatcher
 from aiohttp import web
 from types import SimpleNamespace
@@ -757,6 +757,10 @@ async def main():
             fake(hass, "assist_pipeline/run", None)
             fake(hass, "render_template", None)
             fake(hass, "subscribe_condition", None)
+            for command in ("person/update_own_profile", "config/auth_provider/homeassistant/change_password",
+                            "auth/setup_mfa", "auth/long_lived_access_token", "auth/delete_refresh_token",
+                            "auth/delete_all_refresh_tokens", "frontend/set_user_data"):
+                fake(hass, command, None)
             from homeassistant.components import search as ha_search
             websocket_api.async_register_command(hass, ha_search.websocket_search_related)
             def related(user, item_type, item_id):
@@ -808,7 +812,7 @@ async def main():
             assert send(hass, "persistent_notification/get", guest)[0]["success"]
             assert send(hass, "access_manager/my_access", guest)[0]["result"] == {
                 "history_data": True, "activity_data": True, "history_page": True, "activity_page": True,
-                "assist": True, "search": True, "edit_dashboard": True}
+                "assist": True, "search": True, "edit_dashboard": True, "profile": list(PROFILE_PARTS)}
             assert send(hass, "access_manager/my_access", admin)[0]["result"] is None
             await settings.set(role_id, ["lovelace", "history"], False, activity_data=False)
             # Internal routes (notfound) and admin-only panels are never removed by a role.
@@ -825,7 +829,7 @@ async def main():
             assert send(hass, "history/history_during_period", guest)[0]["success"]
             assert send(hass, "access_manager/my_access", guest)[0]["result"] == {
                 "history_data": True, "activity_data": True, "history_page": False, "activity_page": False,
-                "assist": True, "search": True, "edit_dashboard": True}
+                "assist": True, "search": True, "edit_dashboard": True, "profile": list(PROFILE_PARTS)}
             # A page listed as allowed still disappears when its device data is off.
             await settings.set(role_id, ["lovelace", "history"], False, history_data=False)
             assert "history" not in send(hass, "get_panels", guest)[0]["result"]
@@ -875,7 +879,7 @@ async def main():
             await settings.set(role_id, ["lovelace"], False)
             reloaded_settings = RoleSettings(hass)
             await reloaded_settings.load()
-            assert reloaded_settings.get(role_id) == {"pages": ["lovelace"], "notifications": False,
+            assert reloaded_settings.get(role_id) == {"pages": ["lovelace"], "profile": list(PROFILE_PARTS), "notifications": False,
                                               "default_duration": None, "local_only": False, "limits": {},
                                                       "history_data": True, "activity_data": True,
                                                       "assist": True, "search": True, "edit_dashboard": True}
@@ -890,6 +894,44 @@ async def main():
             assert settings.for_user(guest) is not None
             await settings.set_user_hidden(guest.id, False)
             assert settings.hidden_users == []
+
+            # Pages are an allow list: an "every page" role from before gets today's pages, once,
+            # and a page added after that stays off.
+            assert await settings.pin_pages(["home", "lovelace"]) == [role_id]
+            assert settings.get(role_id)["pages"] == ["home", "lovelace"]
+            assert await settings.pin_pages(["home", "lovelace", "new-page"]) == []
+            assert not settings.allows_page(guest, "new-page") and settings.allows_page(guest, "home")
+
+            # Profile page: parts that are off are refused by HA; the page goes like any page.
+            assert {"person/update_own_profile", "auth/long_lived_access_token", "auth/setup_mfa",
+                    "frontend/set_user_data"} <= set(wrapped), wrapped
+            await settings.set(role_id, ["lovelace"], True, profile=["page", "sign_out", "theme", "language"])
+            assert send(hass, "access_manager/my_access", guest)[0]["result"]["profile"] == ["page", "sign_out", "theme", "language"]
+            assert "profile" in send(hass, "get_panels", guest)[0]["result"]
+            for command, fields in (("person/update_own_profile", {"name": "X"}),
+                                    ("config/auth_provider/homeassistant/change_password", {}),
+                                    ("auth/setup_mfa", {}), ("auth/long_lived_access_token", {}),
+                                    ("auth/delete_all_refresh_tokens", {}),
+                                    ("auth/delete_refresh_token", {"refresh_token_id": "nope"}),
+                                    ("frontend/set_user_data", {"key": "sidebar", "value": {}})):
+                assert send(hass, command, guest, **fields)[0]["error"] == "unauthorized", command
+                assert send(hass, command, admin, **fields)[0]["success"], command
+            assert send(hass, "frontend/set_user_data", guest, key="language", value={})[0]["success"]
+            assert send(hass, "frontend/set_user_data", guest, key="core", value={})[0]["success"]
+            # Deleting one of their long-lived tokens follows the tokens part, not signed-in devices.
+            await settings.set(role_id, ["lovelace"], True, profile=["page", "tokens"])
+            client = await hass.auth.async_create_refresh_token(guest, client_name="script",
+                                                                token_type="long_lived_access_token")
+            assert send(hass, "auth/delete_refresh_token", guest, refresh_token_id=client.id)[0]["success"]
+            assert send(hass, "auth/long_lived_access_token", guest)[0]["success"]
+            # Page off: gone from the sidebar, and every part with it.
+            await settings.set(role_id, ["lovelace"], True, profile=["tokens", "language"])
+            assert "profile" not in send(hass, "get_panels", guest)[0]["result"]
+            assert send(hass, "access_manager/my_access", guest)[0]["result"]["profile"] == []
+            assert send(hass, "auth/long_lived_access_token", guest)[0]["error"] == "unauthorized"
+            assert send(hass, "frontend/set_user_data", guest, key="language", value={})[0]["error"] == "unauthorized"
+            assert "profile" in send(hass, "get_panels", admin)[0]["result"]
+            await settings.set(role_id, None, True)
 
             # Edit while the user is "signed in": same User object, no restart.
             await bridge.save_role(role_id, "Guest access", {"living_room": "control", "bedroom": "read"}, {})

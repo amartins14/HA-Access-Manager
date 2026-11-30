@@ -1,9 +1,12 @@
-"""Per-role settings HA's policy format cannot hold: pages, device history/activity, notifications,
-and the dashboard menu (Search, Assist, Edit).
+"""Per-role settings HA's policy format cannot hold: pages, the parts of the profile page,
+device history/activity, notifications, and the dashboard menu (Search, Assist, Edit).
 
 Stored in /config/.storage/access_manager.roles. A role with no entry keeps HA's defaults
 (every non-admin page, history and activity in device popups, notifications shown), so
 installing or upgrading changes nothing.
+
+Pages are an allow list: once a role is saved, a page it doesn't list (including one an
+integration adds later) is off. The profile page and its parts work the same way.
 
 Sidebar pages and device data are separate: a role can keep a device's history in its
 popup without the History page. Without the data, though, the page cannot work, so turning
@@ -15,9 +18,19 @@ from .access_window import clean_duration
 from .limits import clean_limits
 from .roles import SYSTEM_PREFIX
 
-ALWAYS_ALLOWED = {"profile"}  # A user must always reach their own profile (sign out, language).
+PROFILE = "profile"  # The profile page: its own switch and parts (PROFILE_PARTS), never in "pages".
+# Parts of the profile page a role can keep; "page" is the page itself with its sidebar button.
+PROFILE_PARTS = ("page", "edit_profile", "sign_out", "theme", "dashboard", "sidebar", "language", "region",
+                 "browser", "password", "mfa", "sessions", "tokens")
 DATA_PAGES = {"history_data": "history", "activity_data": "logbook"}
 FLAGS = ("history_data", "activity_data", "notifications", "assist", "search", "edit_dashboard")
+
+
+def clean_profile(parts):
+    """A role's profile parts as a sorted list of known parts; None (not set) = all of them."""
+    if parts is None:
+        return list(PROFILE_PARTS)
+    return [part for part in PROFILE_PARTS if part in set(parts)]
 
 
 def _stored_limits(value):
@@ -62,21 +75,25 @@ class RoleSettings:
         value = self._roles.get(role_id) or {}
         pages = value.get("pages")
         duration = value.get("default_duration")
+        profile = value.get("profile")
         return {"pages": sorted(pages) if isinstance(pages, list) else None,
+                "profile": clean_profile(profile if isinstance(profile, list) else None),
                 "default_duration": duration if isinstance(duration, int) and not isinstance(duration, bool) else None,
                 "local_only": value.get("local_only") is True,
                 "limits": _stored_limits(value.get("limits")),
                 **{flag: value.get(flag, True) is not False for flag in FLAGS}}
 
     async def set(self, role_id, pages, notifications=True, history_data=True, activity_data=True,
-                  default_duration=None, local_only=False, limits=None, **flags):
+                  default_duration=None, local_only=False, limits=None, profile=None, **flags):
         """Save a role's settings; flags not given (assist, search, edit_dashboard) default to on.
         `default_duration` (hours, None = no limit) pre-fills a new member's access end.
-        `local_only` keeps every member on HA's "Local network only" (see UserManager)."""
+        `local_only` keeps every member on HA's "Local network only" (see UserManager).
+        `profile` lists the profile page parts they keep (None = all)."""
         values = {"notifications": notifications, "history_data": history_data, "activity_data": activity_data,
                   **flags}
         grants = (self._roles.get(role_id) or {}).get("grants")
-        self._roles[role_id] = {"pages": None if pages is None else sorted(set(pages) - ALWAYS_ALLOWED),
+        self._roles[role_id] = {"pages": None if pages is None else sorted(set(pages) - {PROFILE}),
+                                "profile": clean_profile(profile),
                                 "default_duration": clean_duration(default_duration),
                                 "local_only": bool(local_only),
                                 "limits": clean_limits(limits),
@@ -97,6 +114,17 @@ class RoleSettings:
             key: {item: level for item, level in sorted((grants.get(key) or {}).items())}
             for key in ("areas", "devices", "entities")}
         await self._save()
+
+    async def pin_pages(self, catalog):
+        """Turn saved "every page" roles (from before pages were an allow list) into the list of
+        pages there are now, so pages added later start off. Returns the roles changed."""
+        changed = [role_id for role_id, value in self._roles.items()
+                   if "pages" in value and value["pages"] is None]
+        for role_id in changed:
+            self._roles[role_id]["pages"] = sorted(set(catalog))
+        if changed:
+            await self._save()
+        return changed
 
     async def remove(self, role_id):
         removed = self._roles.pop(role_id, None) is not None
@@ -122,10 +150,17 @@ class RoleSettings:
         settings = self.for_user(user)
         return settings is None or settings[flag]
 
+    def allows_profile(self, user, part):
+        """Whether the user keeps this part of their profile page (and the page itself)."""
+        settings = self.for_user(user)
+        return settings is None or ("page" in settings["profile"] and part in settings["profile"])
+
     def allows_page(self, user, url_path):
         settings = self.for_user(user)
-        if settings is None or url_path in ALWAYS_ALLOWED:
+        if settings is None:
             return True
+        if url_path == PROFILE:
+            return self.allows_profile(user, "page")
         if any(page == url_path and not settings[flag] for flag, page in DATA_PAGES.items()):
             return False
         return settings["pages"] is None or url_path in settings["pages"]
@@ -139,4 +174,5 @@ class RoleSettings:
                 "history_page": self.allows_page(user, "history"),
                 "activity_page": self.allows_page(user, "logbook"),
                 "assist": settings["assist"], "search": settings["search"],
-                "edit_dashboard": settings["edit_dashboard"]}
+                "edit_dashboard": settings["edit_dashboard"],
+                "profile": [part for part in settings["profile"] if self.allows_profile(user, part)]}

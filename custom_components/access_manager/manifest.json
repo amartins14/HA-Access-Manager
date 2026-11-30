@@ -9,6 +9,7 @@
     "logbook",
     "media_source",
     "persistent_notification",
+    "person",
     "search"
   ],
   "codeowners": [
@@ -28,5 +29,5 @@
   "issue_tracker": "https://github.com/amartins14/HA-Access-Manager/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.13.0"
+  "version": "0.14.0"
 }

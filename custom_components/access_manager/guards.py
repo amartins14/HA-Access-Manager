@@ -5,6 +5,9 @@
 - Activity: HA's logbook does not check entity permissions. Restricted users only get
   events for entities they can read.
 - Notifications: HA's persistent notifications are global; a role can hide them entirely.
+- Profile page: the page itself is removed like any other page; of its parts, those that change
+  something (name and picture, password, two-step verification, signed-in devices, tokens,
+  sidebar layout, language) are refused when off. The rest are hidden by popup.js.
 - Templates and target lookups: HA lets any user render a template or test a condition, and
   both read every entity's state, not just the user's; target lookups list a room's devices
   and entities. Restricted users are refused these (a dashboard's template cards then show an
@@ -19,7 +22,7 @@ from homeassistant.core import callback
 
 from .const import PANEL_URL
 from .registry_filter import is_restricted, visible
-from .settings import ALWAYS_ALLOWED
+from .settings import PROFILE
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,6 +53,17 @@ NOT_ALLOWED = "Not available for your role"
 # Commands that read any entity regardless of permissions: refused for restricted users.
 # The first must exist; the others are newer and wrapped only when HA has them.
 UNFILTERED = ("render_template",)
+# Profile page parts and the commands behind them (wrapped only when HA has them).
+PROFILE_COMMANDS = {
+    "edit_profile": ("person/update_own_profile",),
+    "password": ("config/auth_provider/homeassistant/change_password",),
+    "mfa": ("auth/setup_mfa", "auth/depose_mfa"),
+    "sessions": ("auth/delete_refresh_token", "auth/delete_all_refresh_tokens", "auth/refresh_token_set_expiry"),
+    "tokens": ("auth/long_lived_access_token",),
+}
+LONG_LIVED = "long_lived_access_token"
+# Frontend user data a part saves: refused when every part that saves it is off.
+USER_DATA_PARTS = {"sidebar": ("sidebar",), "language": ("language", "region")}
 UNFILTERED_OPTIONAL = ("subscribe_condition", "extract_from_target", "get_triggers_for_target",
                        "get_conditions_for_target", "get_services_for_target")
 
@@ -67,7 +81,7 @@ def page_catalog(hass):
         override = overrides.get(url_path) or {}
         if override.get("require_admin", getattr(panel, "require_admin", True)):
             continue
-        if url_path in ALWAYS_ALLOWED or url_path == PANEL_URL:
+        if url_path in (PROFILE, PANEL_URL):
             continue
         if not (override.get("title") or panel.sidebar_title or url_path in TITLES):
             continue
@@ -167,7 +181,7 @@ def install(patcher, settings):
             if settings.for_user(connection.user) is None:
                 return handler(hass_, connection, msg)
             user = connection.user
-            blockable = {page["url_path"] for page in page_catalog(hass)}
+            blockable = {page["url_path"] for page in page_catalog(hass)} | {PROFILE}
             return handler(hass_, _FilteredPanels(
                 connection, lambda key: key not in blockable or settings.allows_page(user, key)), msg)
         return get_panels
@@ -269,7 +283,41 @@ def install(patcher, settings):
             return handler(hass_, connection, msg)
         return guarded
 
+    def profile_gate(part, command):
+        def wrapper(handler):
+            @callback
+            def guarded(hass_, connection, msg):
+                user = connection.user
+                needed = part
+                if command == "auth/delete_refresh_token":
+                    # Deleting one of their long-lived tokens belongs to the tokens part.
+                    token = hass.auth.async_get_refresh_token(msg.get("refresh_token_id") or "")
+                    if token is not None and token.token_type == LONG_LIVED:
+                        needed = "tokens"
+                if not settings.allows_profile(user, needed):
+                    connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, NOT_ALLOWED)
+                    return None
+                return handler(hass_, connection, msg)
+            return guarded
+        return wrapper
+
+    def user_data_gate(handler):
+        @callback
+        def guarded(hass_, connection, msg):
+            parts = USER_DATA_PARTS.get(msg.get("key"))
+            if parts and not any(settings.allows_profile(connection.user, part) for part in parts):
+                connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, NOT_ALLOWED)
+                return None
+            return handler(hass_, connection, msg)
+        return guarded
+
     present = patcher.commands()
+    for part, commands in PROFILE_COMMANDS.items():
+        for command in commands:
+            if command in present and patcher.wrap(command, profile_gate(part, command)):
+                wrapped.append(command)
+    if "frontend/set_user_data" in present and patcher.wrap("frontend/set_user_data", user_data_gate):
+        wrapped.append("frontend/set_user_data")
     for command in UNFILTERED + tuple(c for c in UNFILTERED_OPTIONAL if c in present):
         if patcher.wrap(command, unfiltered_gate):
             wrapped.append(command)

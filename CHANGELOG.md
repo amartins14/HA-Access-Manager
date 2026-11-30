@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.14.0
+
+- **Profile page per role.** In a role's Pages tab, a new *Profile page* card hides the whole
+  page with its sidebar button, or single parts of it: Edit name and picture, Sign out, Theme,
+  Default dashboard, Customize sidebar, Language, Time zone and formats, Browser and app
+  settings, Change password, Two-step verification, Signed-in devices and Long-lived access
+  tokens. Parts that change something are also refused by Home Assistant.
+- The profile page is an allow list: anything a later Home Assistant adds to it stays hidden
+  until Access knows it.
+- **Pages are always an allow list.** Saving a role with every page on used to mean "every page",
+  so a page an integration added later showed up for that role. Now the role keeps the pages that
+  were on, and new pages start off. Roles saved that way before get the pages there are when
+  0.14.0 first starts.
+- New roles keep only the profile page and Sign out; existing roles keep the whole profile page.
+
 ## 0.13.0
 
 - The panel is built from Home Assistant's own elements: its header and tabs, cards, buttons,

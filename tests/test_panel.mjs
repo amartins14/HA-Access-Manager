@@ -615,6 +615,35 @@ if (asked) answer(true);
 await savingRole; await new Promise(r => setTimeout(r, 10));
 assert.deepEqual(limitCalls.find(m => m.type === 'access_manager/save_role').limits, {temp_min: 16, temp_max: 26, light_max: 60});
 
+// Pages and the profile page are allow lists: every page on still saves the list, never "all".
+const PROFILE_ALL = ['edit_profile', 'sign_out', 'theme', 'dashboard', 'sidebar', 'language', 'region', 'browser',
+  'password', 'mfa', 'sessions', 'tokens'];
+panel.edit(panel.data.roles[0]);
+panel.data.pages.forEach(page => panel.setPage(panel.editing, page.url_path, true));
+assert.deepEqual([...panel.editing.profile].sort(), ['page', ...PROFILE_ALL].sort(), 'an older role keeps every profile part');
+panel.editing.profile.delete('tokens');
+panel.editing.profile.delete('theme');
+panel.editing.tab = 'pages';
+panel.render();
+assert.ok(texts(panel.shadowRoot).includes('Profile page') && texts(panel.shadowRoot).includes('Long-lived access tokens'), 'profile card on Pages');
+assert.ok(tabTexts().some(t => t.startsWith('Pages') && t.endsWith('changed')), 'profile changes mark the Pages tab');
+limitCalls.length = 0;
+const savingPages = panel.save(panel.editing);
+await new Promise(r => setTimeout(r, 0));
+if (asked) answer(true);
+await savingPages; await new Promise(r => setTimeout(r, 10));
+const savedPages = limitCalls.find(m => m.type === 'access_manager/save_role');
+assert.deepEqual(savedPages.pages, panel.data.pages.map(page => page.url_path), 'all pages saved as a list');
+assert.ok(!savedPages.profile.includes('tokens') && !savedPages.profile.includes('theme') && savedPages.profile.includes('page'));
+panel.edit(null);
+assert.deepEqual([...panel.editing.profile], ['page', 'sign_out'], 'a new role keeps only the profile page and Sign out');
+panel.editing.profile.delete('page');
+panel.editing.tab = 'pages';
+panel.render();
+assert.ok(texts(panel.shadowRoot).some(t => t.includes('can’t sign themselves out')), 'warns that sign out goes with the page');
+panel.editing = null;
+console.log('Panel: pages and profile parts saved as allow lists');
+
 // Preview: what members get, resolved by the server with unsaved changes.
 panel.data.devices = [{id: 'd1', name: 'Ceiling', area_id: 'living_room', count: 2}];
 panel.data.entities = [{entity_id: 'light.ceiling', name: 'Ceiling light', device_id: 'd1', area_id: 'living_room'},

@@ -1,5 +1,5 @@
-// Access Manager: removes the parts of HA's device popups and dashboard menu that the user's
-// role doesn't get. Loaded for every user; admins and users without a role get null and nothing
+// Access Manager: removes the parts of HA's device popups, dashboard menu and profile page that
+// the user's role doesn't get. Loaded for every user; admins and users without a role get null and nothing
 // changes. Presentation only: the server already refuses what these parts would use.
 // It also shows the "Choose your own password" screen to users with a temporary password.
 // Items are matched by their Material Design icon, because their labels are translated.
@@ -31,6 +31,81 @@ function dashboardMenu(access) {
       if (items.length && items.every(item => item.style.display === 'none')) menu.style.display = 'none';
     });
   };
+}
+
+// The profile page, as an allow list: each row, card and sub-page is shown only when it is one
+// Access knows and the role keeps, so whatever a later HA adds stays hidden. Matched by HA's
+// element names and addresses (labels are translated).
+const PROFILE_ROWS = {
+  'ha-pick-dashboard-row': 'dashboard', 'ha-row-item': 'sidebar',
+  'ha-pick-language-row': 'language', 'ha-pick-time-zone-row': 'region', 'ha-pick-number-format-row': 'region',
+  'ha-pick-time-format-row': 'region', 'ha-pick-date-format-row': 'region', 'ha-pick-first-weekday-row': 'region',
+  'ha-force-narrow-row': 'browser', 'ha-set-vibrate-row': 'browser', 'ha-push-notifications-row': 'browser',
+  'ha-set-suspend-row': 'browser', 'ha-enable-shortcuts-row': 'browser',
+  'ha-change-password-card': 'password', 'ha-mfa-modules-card': 'mfa', 'ha-refresh-tokens-card': 'sessions',
+  'ha-long-lived-access-tokens-card': 'tokens',
+};
+const PROFILE_SECTIONS = {
+  'ha-profile-section-preferences': ['/profile/preferences', ['dashboard', 'sidebar']],
+  'ha-profile-section-localization': ['/profile/localization', ['language', 'region']],
+  'ha-profile-section-browser': ['/profile/browser', ['browser']],
+  'ha-profile-section-security': ['/profile/security', ['password', 'mfa', 'sessions', 'tokens']],
+};
+
+function hide(element, hidden) {
+  if (hidden) element.style.display = 'none';
+}
+
+function profilePage(parts) {
+  const keep = new Set(parts);
+  const paths = new Set(Object.values(PROFILE_SECTIONS)
+    .filter(([, sectionParts]) => sectionParts.some(part => keep.has(part))).map(([path]) => path));
+  // The page itself: its sidebar button (and the button's tooltip).
+  if (!keep.has('page')) {
+    afterRender('ha-sidebar', sidebar => {
+      sidebar.shadowRoot?.querySelectorAll('#sidebar-profile, [for="sidebar-profile"]').forEach(item => hide(item, true));
+    });
+    return;
+  }
+  // Main page: their name card (with Edit profile and Log out), Theme, and the list of sub-pages.
+  afterRender('ha-profile-dashboard', dashboard => {
+    dashboard.shadowRoot?.querySelectorAll('.container > *').forEach(card => {
+      if (card.querySelector('ha-user-badge')) {
+        card.querySelectorAll('.actions > *').forEach(action =>
+          hide(action, !keep.has(action.getAttribute('variant') === 'danger' ? 'sign_out' : 'edit_profile')));
+      } else if (card.querySelector('ha-pick-theme-row')) {
+        hide(card, !keep.has('theme'));
+      } else if (card.querySelector('ha-config-navigation-list')) {
+        hide(card, !paths.size);
+      } else {
+        hide(card, true);
+      }
+    });
+  });
+  afterRender('ha-config-navigation-list', list => {
+    const pages = list.pages || [];
+    if (!pages.some(page => (page.path || '').startsWith('/profile/'))) return;  // Not the profile page's list.
+    const kept = pages.filter(page => paths.has(page.path));
+    if (kept.length !== pages.length) list.pages = kept;
+  });
+  // Sub-pages: keep their description and the rows the role keeps; one with nothing left goes back.
+  for (const [tag, [path, sectionParts]] of Object.entries(PROFILE_SECTIONS)) {
+    afterRender(tag, section => {
+      if (!sectionParts.some(part => keep.has(part)) && location.pathname.startsWith(path)) {
+        history.replaceState(null, '', '/profile');
+        window.dispatchEvent(new CustomEvent('location-changed', {detail: {replace: true}}));
+      }
+      section.shadowRoot?.querySelectorAll('.container > *').forEach(child => {
+        const name = child.tagName.toLowerCase();
+        if (name !== 'ha-card') { hide(child, !keep.has(PROFILE_ROWS[name])); return; }
+        [...child.children].forEach(row => {
+          const rowName = row.tagName.toLowerCase();
+          if (rowName === 'div' && row.classList.contains('card-content')) return;  // The card's description.
+          hide(row, !keep.has(PROFILE_ROWS[rowName]));
+        });
+      });
+    });
+  }
 }
 
 async function connected() {
@@ -164,6 +239,7 @@ async function start() {
   afterRender('ha-more-info-history', section(access.history_data, access.history_page, '/history'));
   afterRender('ha-more-info-logbook', section(access.activity_data, access.activity_page, '/logbook'));
   if (!access.search || !access.assist || !access.edit_dashboard) afterRender('hui-root', dashboardMenu(access));
+  if (Array.isArray(access.profile)) profilePage(access.profile);
   if (!access.history_data) {
     afterRender('ha-more-info-dialog', dialog => {
       dialog.shadowRoot?.querySelectorAll('[slot="headerActionItems"]').forEach(button => {

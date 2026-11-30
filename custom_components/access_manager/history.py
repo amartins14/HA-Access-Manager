@@ -67,6 +67,8 @@ def describe_role_change(before, after):
     old, new = before["settings"], after["settings"]
     if old.get("pages") != new.get("pages"):
         changes.append("Pages")
+    if old.get("profile") is not None and new.get("profile") is not None and old["profile"] != new["profile"]:
+        changes.append("Profile page" if "page" in new["profile"] else "Profile page off")
     for flag, label in FEATURES.items():
         if old.get(flag, True) != new.get(flag, True):
             changes.append(f"{label[0].upper()}{label[1:]} {'on' if new.get(flag, True) else 'off'}")

@@ -13,7 +13,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.13.0-18BCF2?style=for-the-badge" alt="Version 0.13.0">
+  <img src="https://img.shields.io/badge/version-0.14.0-18BCF2?style=for-the-badge" alt="Version 0.14.0">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
   <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -54,7 +54,8 @@ lacks (room and device names, pages, Activity, popups, Assist, search, notificat
 | | |
 |---|---|
 | 🏠 **Rooms, devices, entities** | Hidden, See or Control per room, with exceptions per device or entity: a door sensor hidden in a room guests control. Rooms grouped by floor. |
-| 🧭 **Sidebar pages** | Pick which pages and dashboards a role gets. Others vanish from the sidebar and can't be opened by address. |
+| 🧭 **Sidebar pages** | Pick which pages and dashboards a role gets. Others vanish from the sidebar and can't be opened by address. Only pages you turn on are shown, so one an integration adds later starts off. |
+| 👤 **Profile page** | Hide the whole profile page and its sidebar button, or parts of it: theme, language, default dashboard, sidebar, sign out, password, tokens and more. |
 | 🎛️ **Features** | Device history and activity in popups, Search, Assist, editing tools and notifications, per role. |
 | 🌡️ **Action limits** | Per role: a thermostat range, a maximum light brightness and a maximum volume. |
 | 👁️ **Role preview** | See exactly which devices a role gives, with See or Control, before saving. |
@@ -185,6 +186,12 @@ changes. **Save** in the top bar saves all of them.
   settings), shows it as *Set by the role* in the user editor, and gives each person their own
   value back when they leave the role or the setting is turned off.
 - **Sidebar pages** (Pages): which pages and dashboards the role gets, each with its sidebar icon.
+  It is an allow list: a page an integration adds later starts off until you turn it on.
+- **Profile page** (Pages): the profile page itself (opened from their name at the bottom of the
+  sidebar) and each part of it: Edit name and picture, Sign out, Theme, Default dashboard,
+  Customize sidebar, Language, Time zone and formats, Browser and app settings, Change password,
+  Two-step verification, Signed-in devices and Long-lived access tokens. New roles keep only the
+  page and Sign out. Without the page they can't sign themselves out.
 - **Features**: device popup history and activity, the dashboard header's Search, Assist and
   editing tools, and notifications. A section's **All** box is a square checkbox (checked,
   empty or mixed), so it can't be confused with a single option's switch.
@@ -241,7 +248,16 @@ the room HA shows it in.
 - **Sidebar pages:** a page a role doesn't get is removed from the list HA sends that user, so the
   app has no route to it, even by address. Media (`media_source/*`) and Energy (`energy/*`) data
   is refused with the page. Pages like Map or dashboards only read states, so the room rules
-  already limit them. *Profile* is always allowed.
+  already limit them. Roles saved before 0.14.0 with every page on get the pages there were when
+  0.14.0 first started.
+- **Profile page:** the page itself is removed like any other page, and its sidebar button is
+  hidden. Its parts are shown only when Access knows them and the role keeps them, so whatever a
+  later Home Assistant adds to the page stays hidden until Access is updated. The parts that change
+  something are also refused by HA: name and picture (`person/update_own_profile`), password,
+  two-step verification (`auth/setup_mfa`, `auth/depose_mfa`), signed-in devices
+  (`auth/delete_refresh_token` and friends), long-lived tokens (`auth/long_lived_access_token`),
+  and the saved sidebar layout and language (`frontend/set_user_data`). Theme, default dashboard
+  and browser settings are only hidden; they affect nobody else.
 - **Device popups:** *History of their devices* and *Activity of their devices* control the data
   itself. Data on, page off: the popup keeps its graph and list without the **Show more** link.
   Data off: `history/*` and `/api/history`, or `logbook/*`, are refused, and the popup's

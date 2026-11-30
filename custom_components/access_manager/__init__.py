@@ -18,6 +18,7 @@ from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.helpers import config_validation as cv, floor_registry as fr
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.start import async_at_started
 
 from . import compat
 from .auth_bridge import AuthBridge, Incompatible
@@ -26,7 +27,7 @@ from . import guards, limit_guard, registry_filter
 from .history import HistoryLog, describe_role_change, describe_user_change
 from .limits import clean_limits
 from .sign_in import PATH as SIGN_IN_PATH, OPEN_SECONDS, SignInCodes, SignInView, eligible
-from .settings import RoleSettings
+from .settings import PROFILE_PARTS, RoleSettings
 from .ws_patch import CommandPatcher
 from .grants import RoleCompiler, entity_index
 from .roles import FULL_ACCESS, resolve, validate_grants, validate_overrides
@@ -100,6 +101,12 @@ async def async_setup_entry(hass, entry):
     guards.install(patcher, settings)
     entry.async_on_unload(limit_guard.install(patcher, settings))
     _report_compatibility(hass, compat.check(HA_VERSION, patcher.missing))
+
+    # Pages are an allow list: roles saved as "every page" before that get today's pages, once
+    # HA has started (when integrations have added theirs), so pages added later start off.
+    async def pin_pages(_hass=None):
+        await settings.pin_pages([page["url_path"] for page in guards.page_catalog(hass)])
+    entry.async_on_unload(async_at_started(hass, pin_pages))
 
     # A device added, moved or removed changes which entities a room setting covers: rebuild.
     for event in (dr.EVENT_DEVICE_REGISTRY_UPDATED, er.EVENT_ENTITY_REGISTRY_UPDATED, ar.EVENT_AREA_REGISTRY_UPDATED):
@@ -249,6 +256,7 @@ async def ws_state(hass, connection, msg):
     vol.Required("name"): str, vol.Required("areas"): dict, vol.Required("entities"): dict,
     vol.Optional("devices", default={}): dict,
     vol.Optional("pages"): vol.Any(None, [str]), vol.Optional("notifications", default=True): bool,
+    vol.Optional("profile"): vol.Any(None, [vol.In(PROFILE_PARTS)]),
     vol.Optional("history_data", default=True): bool, vol.Optional("activity_data", default=True): bool,
     vol.Optional("assist", default=True): bool, vol.Optional("search", default=True): bool,
     vol.Optional("edit_dashboard", default=True): bool,
@@ -280,10 +288,14 @@ async def ws_save_role(hass, connection, msg):
         policy = hass.data[f"{DOMAIN}_compiler"].policy(grants)
         role_id = await bridge.save_role(msg.get("role_id"), msg["name"], policy=policy)
         await settings.set_grants(role_id, grants)
+        # Always an explicit list, so pages an integration adds later start off for the role.
+        pages = msg.get("pages")
+        if pages is None:
+            pages = [page["url_path"] for page in guards.page_catalog(hass)]
         await settings.set(
-            role_id, msg.get("pages"), msg["notifications"], msg["history_data"], msg["activity_data"],
+            role_id, pages, msg["notifications"], msg["history_data"], msg["activity_data"],
             assist=msg["assist"], search=msg["search"], edit_dashboard=msg["edit_dashboard"],
-            default_duration=duration, local_only=msg["local_only"], limits=limits)
+            default_duration=duration, local_only=msg["local_only"], limits=limits, profile=msg.get("profile"))
         # Members follow the role's "Local network only" right away (and get their own back if it's turned off).
         await hass.data[f"{DOMAIN}_users"].enforce_local_all()
         after = _role_snapshot(hass, role_id)
