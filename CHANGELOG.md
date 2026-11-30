@@ -2,8 +2,9 @@
 
 ## 0.14.0
 
-- **Profile page per role.** In a role's Pages tab, a new *Profile page* card hides the whole
-  page with its sidebar button, or single parts of it: Edit name and picture, Sign out, Theme,
+- **Profile page per role.** The Pages tab now lists the *Profile page* (the button with their
+  name at the bottom of the sidebar) with the other pages, and the Features tab has a *Profile
+  page* card for single parts of it: Edit name and picture, Sign out, Theme,
   Default dashboard, Customize sidebar, Language, Time zone and formats, Browser and app
   settings, Change password, Two-step verification, Signed-in devices and Long-lived access
   tokens. Parts that change something are also refused by Home Assistant.

@@ -187,13 +187,13 @@ changes. **Save** in the top bar saves all of them.
   value back when they leave the role or the setting is turned off.
 - **Sidebar pages** (Pages): which pages and dashboards the role gets, each with its sidebar icon.
   It is an allow list: a page an integration adds later starts off until you turn it on.
-- **Profile page** (Pages): the profile page itself (opened from their name at the bottom of the
-  sidebar) and each part of it: Edit name and picture, Sign out, Theme, Default dashboard,
+- **Profile page**: the page itself (opened from their name at the bottom of the sidebar) is on
+  the Pages tab with the other pages; each part of it is on the Features tab: Edit name and picture, Sign out, Theme, Default dashboard,
   Customize sidebar, Language, Time zone and formats, Browser and app settings, Change password,
   Two-step verification, Signed-in devices and Long-lived access tokens. New roles keep only the
   page and Sign out. Without the page they can't sign themselves out.
 - **Features**: device popup history and activity, the dashboard header's Search, Assist and
-  editing tools, and notifications. A section's **All** box is a square checkbox (checked,
+  editing tools, notifications, and the parts of the profile page. A section's **All** box is a square checkbox (checked,
   empty or mixed), so it can't be confused with a single option's switch.
 - **Limits** (Features): for devices the role can control, keep thermostats in a range, lights up
   to a brightness, and speakers and TVs up to a volume. A member's request past a limit is

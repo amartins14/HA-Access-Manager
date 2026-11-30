@@ -728,12 +728,13 @@ class AccessManagerPanel extends HTMLElement {
     const draft = this.editing;
     const now = this.roleParts(draft), was = draft.savedParts || {};
     const shown = this.visibleRooms(draft).length;
-    const pages = this.data.pages.filter(page => this.pageOn(draft, page.url_path)).length;
-    const features = FLAGS.filter(flag => draft[flag]).length;
+    const pages = this.data.pages.filter(page => this.pageOn(draft, page.url_path)).length + (draft.profile.has('page') ? 1 : 0);
+    const parts = draft.profile.has('page') ? PROFILE_PARTS.filter(part => draft.profile.has(part)).length : 0;
+    const features = FLAGS.filter(flag => draft[flag]).length + parts;
     return [
       ['rooms', 'Rooms', `${shown}/${this.data.areas.length}`, now.rooms !== was.rooms],
-      ['pages', 'Pages', `${pages}/${this.data.pages.length}`, now.pages !== was.pages],
-      ['features', 'Features', `${features}/${FLAGS.length}`, now.features !== was.features],
+      ['pages', 'Pages', `${pages}/${this.data.pages.length + 1}`, now.pages !== was.pages],
+      ['features', 'Features', `${features}/${FLAGS.length + PROFILE_PARTS.length}`, now.features !== was.features],
       ['preview', 'Preview', '', false],
       ['settings', 'Settings', draft.name.trim() ? '' : 'name needed', now.settings !== was.settings, !draft.name.trim()],
     ];
@@ -1140,8 +1141,9 @@ class AccessManagerPanel extends HTMLElement {
     return {
       rooms: JSON.stringify([levels(draft.areas), all(draft.devices), all(draft.entities)]),
       pages: JSON.stringify([this.data.pages.filter(page => draft.pages.has(page.url_path)).map(page => page.url_path),
-        this.profileOf(draft)]),
-      features: JSON.stringify([FLAGS.map(flag => draft[flag]), limitValues(draft.limits)]),
+        draft.profile.has('page')]),
+      features: JSON.stringify([FLAGS.map(flag => draft[flag]), PROFILE_PARTS.filter(part => draft.profile.has(part)),
+        limitValues(draft.limits)]),
       settings: JSON.stringify([draft.name.trim(), this.durationHours(draft), !!draft.local_only]),
     };
   }
@@ -1397,7 +1399,11 @@ class AccessManagerPanel extends HTMLElement {
     };
     const search = textField({type: 'search', value: draft.deviceQuery, placeholder: 'Search rooms, devices or entities',
       ariaLabel: 'Search rooms, devices or entities', onInput: value => { draft.deviceQuery = value; drawRooms(); }});
-    const allPages = on => { this.data.pages.forEach(page => this.setPage(draft, page.url_path, on)); refresh(); };
+    const allPages = on => {
+      this.data.pages.forEach(page => this.setPage(draft, page.url_path, on));
+      draft.profile[on ? 'add' : 'delete']('page');
+      refresh();
+    };
 
     const notice = draft.editable ? null : el('div', {class: 'notice'},
       this.labelled('Read-only here', 'This role has rules the editor can’t show, made outside Access Manager.'));
@@ -1414,16 +1420,15 @@ class AccessManagerPanel extends HTMLElement {
             blocked ? `Off with ${DATA_NAME[needs]}; turning it on turns that on too` : null,
             this.pageOn(draft, page.url_path), on => { this.setPage(draft, page.url_path, on); refresh(); }, false, blocked, '',
             page.icon || 'mdi:view-dashboard', PAGE_NOTES[page.url_path]);
-        }));
+        }), ...(!pageQuery || 'profile page'.includes(pageQuery) ? [this.profilePageRow(draft, refresh)] : []));
       };
       drawPages();
-      return [notice, el('div', {class: 'cols'}, el('div', {class: 'colw'}, this.section({title: 'Sidebar pages',
+      return [notice, this.section({title: 'Sidebar pages',
         help: 'Pages that are off are gone from the sidebar and blocked by address. Only pages you turn on are shown: a page an integration adds later starts off.',
-        extra: this.data.pages.length ? this.master('All pages', this.data.pages.map(page => this.pageOn(draft, page.url_path)), allPages) : null},
+        extra: this.master('All pages', [...this.data.pages.map(page => this.pageOn(draft, page.url_path)), draft.profile.has('page')], allPages)},
       this.data.pages.length > 8 ? el('div', {class: 'vtools'}, textField({type: 'search', value: draft.pageQuery, placeholder: 'Filter pages',
         ariaLabel: 'Filter pages', onInput: value => { draft.pageQuery = value; drawPages(); }})) : null,
-      this.data.pages.length ? grid : el('div', {class: 'empty'}, 'No pages available to non-admins.'))),
-      el('div', {class: 'colw'}, this.profileCard(draft, refresh)))];
+      grid)];
     }
 
     if (draft.tab === 'features') return [notice, el('div', {class: 'cols'}, el('div', {class: 'colw'}, this.section({title: 'Features',
@@ -1437,7 +1442,7 @@ class AccessManagerPanel extends HTMLElement {
               on => { flags.forEach(flag => { draft[flag] = on; }); refresh(); }) : null),
           items.map(([flag, title, help]) => this.toggleRow(title, null, draft[flag], on => { draft[flag] = on; refresh(); }, false, false, 'option', null, help)),
         ];
-      }))), el('div', {class: 'colw'}, this.limitsCard(draft)))];
+      })), this.limitsCard(draft)), el('div', {class: 'colw'}, this.profileCard(draft, refresh)))];
 
     if (draft.tab === 'preview') return [notice, ...this.renderPreview(draft)];
 
@@ -1487,25 +1492,35 @@ class AccessManagerPanel extends HTMLElement {
   }
 
   // The profile page and its parts, for the Pages tab.
+  // The profile page on the Pages tab: the button with their name at the bottom of the sidebar.
+  profilePageRow(draft, refresh) {
+    const on = draft.profile.has('page');
+    return this.toggleRow('Profile page', on ? null : 'They can’t sign themselves out',
+      on, value => { draft.profile[value ? 'add' : 'delete']('page'); refresh(); }, false, !on, '', 'mdi:account-circle',
+      'Their own page, opened from their name at the bottom of the sidebar. What it shows is under Features.');
+  }
+
+  // What the profile page shows, on the Features tab. Off with the page itself (on Pages);
+  // turning a part on turns the page back on, like History and its device data.
   profileCard(draft, refresh) {
-    const has = part => draft.profile.has(part);
-    const set = (part, on) => { draft.profile[on ? 'add' : 'delete'](part); refresh(); };
-    const pageOn = has('page');
-    const locked = !draft.editable;
+    const pageOn = draft.profile.has('page');
+    const shown = part => pageOn && draft.profile.has(part);
+    const set = (parts, on) => {
+      parts.forEach(part => draft.profile[on ? 'add' : 'delete'](part));
+      if (on) draft.profile.add('page');
+      refresh();
+    };
     return this.section({title: 'Profile page',
-      help: 'Their own page, opened from their name at the bottom of the sidebar. Parts that are off are hidden. Changing their name or picture, password, two-step verification, signed-in devices, tokens, sidebar or language is also refused by Home Assistant. Only the parts listed here are shown: anything a later Home Assistant adds to the page starts hidden.',
-      extra: this.master('All of the profile page', ['page', ...PROFILE_PARTS].map(has),
-        on => { ['page', ...PROFILE_PARTS].forEach(part => draft.profile[on ? 'add' : 'delete'](part)); refresh(); })},
-    this.toggleRow('Profile page', pageOn ? null : 'Hidden, with its sidebar button. They can’t sign themselves out.',
-      pageOn, on => set('page', on), locked, !pageOn, '', 'mdi:account-circle'),
+      help: 'What their profile page shows. Parts that are off are hidden; changing their name or picture, password, two-step verification, signed-in devices, tokens, sidebar or language is also refused by Home Assistant. Only the parts listed here are shown: anything a later Home Assistant adds to the page starts hidden.',
+      extra: this.master('All of the profile page', PROFILE_PARTS.map(shown), on => set(PROFILE_PARTS, on))},
+    pageOn ? null : el('div', {class: 'sub warn pad'}, 'The profile page is off on the Pages tab. Turning a part on turns it back on.'),
     PROFILE_GROUPS.map(([group, items]) => {
       const parts = items.map(([part]) => part);
       return [
         el('div', {class: 'group'}, el('span', {class: 'grow'}, group),
-          items.length > 1 && pageOn ? this.master(`All of ${group}`, parts.map(has),
-            on => { parts.forEach(part => draft.profile[on ? 'add' : 'delete'](part)); refresh(); }) : null),
-        items.map(([part, title, help]) => this.toggleRow(title, null, pageOn && has(part), on => set(part, on),
-          locked || !pageOn, false, 'option', null, help)),
+          items.length > 1 ? this.master(`All of ${group}`, parts.map(shown), on => set(parts, on)) : null),
+        items.map(([part, title, help]) => this.toggleRow(title, null, shown(part), on => set([part], on),
+          false, false, 'option', null, help)),
       ];
     }));
   }
