@@ -76,7 +76,8 @@ panel.editing.deviceQuery = 'sun';
 panel.render();
 assert.equal(panel.editing.search, false, 'Search switch keeps its own value');
 panel.edit(null);
-assert.equal(panel.editing.search, false, 'new roles start with every feature off');
+assert.deepEqual(['history_data', 'activity_data', 'search', 'assist', 'edit_dashboard', 'notifications'].map(flag => panel.editing[flag]),
+  [true, true, true, false, false, false], 'new roles start with only the features that just look');
 assert.equal(panel.editing.pages.size, 0, 'and no pages');
 assert.deepEqual(Object.keys(panel.editing.areas), [], 'and no rooms');
 assert.equal(panel.editing.deviceQuery, '');
@@ -641,7 +642,8 @@ const savedPages = limitCalls.find(m => m.type === 'access_manager/save_role');
 assert.deepEqual(savedPages.pages, panel.data.pages.map(page => page.url_path), 'all pages saved as a list');
 assert.ok(!savedPages.profile.includes('tokens') && !savedPages.profile.includes('theme') && savedPages.profile.includes('page'));
 panel.edit(null);
-assert.deepEqual([...panel.editing.profile], ['page', 'sign_out'], 'a new role keeps only the profile page and Sign out');
+assert.deepEqual([...panel.editing.profile], ['page', 'sign_out', 'theme', 'dashboard', 'sidebar', 'language', 'region', 'browser'],
+  'a new role keeps the profile parts that change nothing in HA');
 panel.editing.profile.delete('page');
 panel.editing.tab = 'pages';
 panel.render();

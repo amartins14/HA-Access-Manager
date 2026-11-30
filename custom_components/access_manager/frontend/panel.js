@@ -55,7 +55,14 @@ const PROFILE_GROUPS = [
   ]],
 ];
 const PROFILE_PARTS = PROFILE_GROUPS.flatMap(([, items]) => items.map(([part]) => part));
-const NEW_ROLE_PROFILE = ['page', 'sign_out'];
+// What a new role starts with: only what lets them see, never what changes Home Assistant or
+// reaches beyond their own browser. Rooms, devices and pages start off.
+// Profile: kept are signing out and their own look, language and browser settings; off are their
+// name and picture (HA's person), password, two-step verification, signed-in devices and tokens.
+const NEW_ROLE_PROFILE = ['page', 'sign_out', 'theme', 'dashboard', 'sidebar', 'language', 'region', 'browser'];
+// Features: history and activity of their own devices and Search only look. Assist can control
+// whatever is exposed to it, editing changes dashboards, and notifications are shared by everyone.
+const NEW_ROLE_FLAGS = ['history_data', 'activity_data', 'search'];
 const FLAGS = FEATURES.flatMap(([, items]) => items.map(([flag]) => flag));
 const SHORT = {history_data: 'device history', activity_data: 'device activity', search: 'Search', assist: 'Assist',
   edit_dashboard: 'editing', notifications: 'notifications'};
@@ -1120,7 +1127,7 @@ class AccessManagerPanel extends HTMLElement {
          profile: new Set(role.profile ?? ['page', ...PROFILE_PARTS]),
          ...Object.fromEntries(FLAGS.map(flag => [flag, role[flag] !== false]))}
       : {id: null, name: '', areas: {}, devices: {}, entities: {}, editable: true, deviceQuery: '',
-         pages: new Set(), profile: new Set(NEW_ROLE_PROFILE), ...Object.fromEntries(FLAGS.map(flag => [flag, false]))};
+         pages: new Set(), profile: new Set(NEW_ROLE_PROFILE), ...Object.fromEntries(FLAGS.map(flag => [flag, NEW_ROLE_FLAGS.includes(flag)]))};
     this.editing.limits = limitDraft(role?.limits, this.tempUnit());
     // Default access duration as a count and unit, e.g. 72 h -> 3 days.
     const hours = role?.default_duration;

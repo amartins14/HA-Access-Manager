@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.1
+
+- **New roles start safe.** No rooms, devices or pages, as before, and now only the features
+  that can't change Home Assistant: history and activity of their devices, Search, and the
+  profile page with Sign out, Theme, Default dashboard, Customize sidebar, Language, Time zone
+  and formats, and Browser and app settings. Assist, editing, notifications, name and picture,
+  password, two-step verification, signed-in devices and tokens start off.
+
 ## 0.14.0
 
 - **Profile page per role.** The Pages tab now lists the *Profile page* (the button with their

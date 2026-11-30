@@ -13,7 +13,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.14.0-18BCF2?style=for-the-badge" alt="Version 0.14.0">
+  <img src="https://img.shields.io/badge/version-0.14.1-18BCF2?style=for-the-badge" alt="Version 0.14.1">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
   <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -163,8 +163,9 @@ start with it, and so do non-admin users added in HA's own Settings → People (
 give them HA Default); the role is marked **Default**. Administrators are never changed.
 
 **HA Default** is Home Assistant's built-in level (everything except settings); it's listed
-read-only. Open any other role, or **New role**, which starts with nothing: no rooms, no pages
-and every feature off. The editor has five tabs, **Rooms**, **Pages**, **Features**, **Preview**
+read-only. Open any other role, or **New role**, which starts with no rooms, devices or pages,
+and only the features that can't change Home Assistant: history and activity of their devices,
+Search, and the profile page with Sign out and their own theme, language and browser settings. The editor has five tabs, **Rooms**, **Pages**, **Features**, **Preview**
 and **Settings**, each showing a short count (such as *Pages 3/6*) and a dot when it has unsaved
 changes. **Save** in the top bar saves all of them.
 
@@ -190,8 +191,9 @@ changes. **Save** in the top bar saves all of them.
 - **Profile page**: the page itself (opened from their name at the bottom of the sidebar) is on
   the Pages tab with the other pages; each part of it is on the Features tab: Edit name and picture, Sign out, Theme, Default dashboard,
   Customize sidebar, Language, Time zone and formats, Browser and app settings, Change password,
-  Two-step verification, Signed-in devices and Long-lived access tokens. New roles keep only the
-  page and Sign out. Without the page they can't sign themselves out.
+  Two-step verification, Signed-in devices and Long-lived access tokens. New roles keep the page,
+  Sign out, Theme, Default dashboard, Customize sidebar, Language, Time zone and formats, and
+  Browser and app settings. Without the page they can't sign themselves out.
 - **Features**: device popup history and activity, the dashboard header's Search, Assist and
   editing tools, notifications, and the parts of the profile page. A section's **All** box is a square checkbox (checked,
   empty or mixed), so it can't be confused with a single option's switch.
