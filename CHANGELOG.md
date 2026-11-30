@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.2
+
+- **One top bar on phones.** The tabs (Users, Roles, History, and the editor's tabs) were a
+  second bar under Home Assistant's header. On phones they are now HA's bottom tab bar, with an
+  icon and the name, as on HA's own tabbed pages; a dot still marks a tab with changes. Wide
+  screens are unchanged.
+- ha-panel-kit 0.5.5.
+
 ## 0.14.1
 
 - **New roles start safe.** No rooms, devices or pages, as before, and now only the features
