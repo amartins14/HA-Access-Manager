@@ -642,8 +642,8 @@ const savedPages = limitCalls.find(m => m.type === 'access_manager/save_role');
 assert.deepEqual(savedPages.pages, panel.data.pages.map(page => page.url_path), 'all pages saved as a list');
 assert.ok(!savedPages.profile.includes('tokens') && !savedPages.profile.includes('theme') && savedPages.profile.includes('page'));
 panel.edit(null);
-assert.deepEqual([...panel.editing.profile], ['page', 'sign_out', 'theme', 'dashboard', 'sidebar', 'language', 'region', 'browser'],
-  'a new role keeps the profile parts that change nothing in HA');
+assert.deepEqual([...panel.editing.profile], ['page', 'sign_out', 'language', 'region', 'browser'],
+  'a new role keeps Sign out, language and browser settings');
 panel.editing.profile.delete('page');
 panel.editing.tab = 'pages';
 panel.render();

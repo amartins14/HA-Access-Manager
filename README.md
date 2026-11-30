@@ -165,7 +165,7 @@ give them HA Default); the role is marked **Default**. Administrators are never 
 **HA Default** is Home Assistant's built-in level (everything except settings); it's listed
 read-only. Open any other role, or **New role**, which starts with no rooms, devices or pages,
 and only the features that can't change Home Assistant: history and activity of their devices,
-Search, and the profile page with Sign out and their own theme, language and browser settings. The editor has five tabs, **Rooms**, **Pages**, **Features**, **Preview**
+Search, and the profile page with Sign out and their own language and browser settings. The editor has five tabs, **Rooms**, **Pages**, **Features**, **Preview**
 and **Settings**, each showing a short count (such as *Pages 3/6*) and a dot when it has unsaved
 changes. **Save** in the top bar saves all of them.
 
@@ -192,8 +192,7 @@ changes. **Save** in the top bar saves all of them.
   the Pages tab with the other pages; each part of it is on the Features tab: Edit name and picture, Sign out, Theme, Default dashboard,
   Customize sidebar, Language, Time zone and formats, Browser and app settings, Change password,
   Two-step verification, Signed-in devices and Long-lived access tokens. New roles keep the page,
-  Sign out, Theme, Default dashboard, Customize sidebar, Language, Time zone and formats, and
-  Browser and app settings. Without the page they can't sign themselves out.
+  Sign out, Language, Time zone and formats, and Browser and app settings. Without the page they can't sign themselves out.
 - **Features**: device popup history and activity, the dashboard header's Search, Assist and
   editing tools, notifications, and the parts of the profile page. A section's **All** box is a square checkbox (checked,
   empty or mixed), so it can't be confused with a single option's switch.
