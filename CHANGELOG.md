@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.3
+
+- **Tabs in Home Assistant's header**, as on HA's dashboards: Users, Roles and History, and the
+  editor's tabs, sit in the top bar on phones and wide screens. The bottom bar from 0.14.2 is gone.
+  An editor shows the name of the role or user above its content.
+- **Header height in the phone app.** The space for the notch was added twice, making the header
+  taller than HA's own; it is now added once.
+- ha-panel-kit 0.5.6.
+
 ## 0.14.2
 
 - **One top bar on phones.** The tabs (Users, Roles, History, and the editor's tabs) were a

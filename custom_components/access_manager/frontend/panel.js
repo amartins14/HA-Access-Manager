@@ -8,7 +8,7 @@
 import {
   el, mdi, adopt, kitCss, loadHa, page, tabs as kitTabs, card, button, iconButton, icon, textField, numberField,
   switchToggle, checkbox, dropdown, openMenu, ask, sel, tooltip, pictureUpload, helpLabel, helpIcon, hideTip,
-} from './ha-panel-kit-0.5.5/index.js';
+} from './ha-panel-kit-0.5.6/index.js';
 
 const DATA_FOR_PAGE = {history: 'history_data', logbook: 'activity_data'};
 const PAGE_NOTES = {home: 'Home Assistant’s built-in Overview: rooms and summaries, made automatically',
@@ -353,6 +353,7 @@ const css = `
 .pv-room{padding:10px 16px 4px;font-weight:500}
 .pv-row{display:flex;align-items:center;gap:8px;padding:6px 16px 6px 28px}
 .chip.see{background:rgba(127,127,127,.15)}
+.edtitle{margin:4px 0 12px;font-family:var(--ha-font-family-heading,inherit);font-size:var(--ha-font-size-2xl,24px);font-weight:var(--ha-font-weight-normal,400);line-height:1.3;color:var(--primary-text-color);overflow-wrap:anywhere}
 main{max-width:1200px;margin:0 auto;padding:16px 16px 64px;box-sizing:border-box;container-type:inline-size}
 main.single>*{max-width:928px;margin-left:auto;margin-right:auto}
 /* Two columns when there's room (single on phones): each .colw is a column; on narrow screens its
@@ -473,20 +474,6 @@ main.single>*{max-width:928px;margin-left:auto;margin-right:auto}
   .row.person>.chev{display:none}
 }
 `;
-
-// Tab icons (MDI paths), shown when HA draws the tabs as its bottom bar on phones.
-const TAB_ICONS = {
-  users: 'M16 17V19H2V17S2 13 9 13 16 17 16 17M12.5 7.5A3.5 3.5 0 1 0 9 11A3.5 3.5 0 0 0 12.5 7.5M15.94 13A5.32 5.32 0 0 1 18 17V19H22V17S22 13.37 15.94 13M15 4A3.39 3.39 0 0 0 13.07 4.59A5 5 0 0 1 13.07 10.41A3.39 3.39 0 0 0 15 11A3.5 3.5 0 0 0 15 4Z',
-  roles: 'M22,4H14V7H10V4H2A2,2 0 0,0 0,6V20A2,2 0 0,0 2,22H22A2,2 0 0,0 24,20V6A2,2 0 0,0 22,4M8,9A2,2 0 0,1 10,11A2,2 0 0,1 8,13A2,2 0 0,1 6,11A2,2 0 0,1 8,9M12,17H4V16C4,14.67 6.67,14 8,14C9.33,14 12,14.67 12,16V17M20,18H14V16H20V18M20,14H14V12H20V14M20,10H14V8H20V10M13,6H11V2H13V6Z',
-  history: 'M13.5,8H12V13L16.28,15.54L17,14.33L13.5,12.25V8M13,3A9,9 0 0,0 4,12H1L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3',
-  rooms: 'M17,16H15V22H12V17H8V22H5V16H3L10,10L17,16M6,2L10,6H9V9H7V6H5V9H3V6H2L6,2M18,3L23,8H22V12H19V9H17V12H15.34L14,10.87V8H13L18,3Z',
-  pages: 'M13,3V9H21V3M13,21H21V11H13M3,21H11V15H3M3,13H11V3H3V13Z',
-  features: 'M8 13C6.14 13 4.59 14.28 4.14 16H2V18H4.14C4.59 19.72 6.14 21 8 21S11.41 19.72 11.86 18H22V16H11.86C11.41 14.28 9.86 13 8 13M8 19C6.9 19 6 18.1 6 17C6 15.9 6.9 15 8 15S10 15.9 10 17C10 18.1 9.1 19 8 19M19.86 6C19.41 4.28 17.86 3 16 3S12.59 4.28 12.14 6H2V8H12.14C12.59 9.72 14.14 11 16 11S19.41 9.72 19.86 8H22V6H19.86M16 9C14.9 9 14 8.1 14 7C14 5.9 14.9 5 16 5S18 5.9 18 7C18 8.1 17.1 9 16 9Z',
-  preview: 'M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17M12,4.5C7,4.5 2.73,7.61 1,12C2.73,16.39 7,19.5 12,19.5C17,19.5 21.27,16.39 23,12C21.27,7.61 17,4.5 12,4.5Z',
-  settings: 'M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z',
-  account: 'M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z',
-  access: 'M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M12,5A3,3 0 0,1 15,8A3,3 0 0,1 12,11A3,3 0 0,1 9,8A3,3 0 0,1 12,5M17.13,17C15.92,18.85 14.11,20.24 12,20.92C9.89,20.24 8.08,18.85 6.87,17C6.53,16.5 6.24,16 6,15.47C6,13.82 8.71,12.47 12,12.47C15.29,12.47 18,13.79 18,15.47C17.76,16 17.47,16.5 17.13,17Z',
-};
 
 // An MDI path as an inline icon, for the panel's own rows and level buttons.
 const svg = (path, cls) => mdi(path, cls ? {class: cls} : {});
@@ -711,9 +698,11 @@ class AccessManagerPanel extends HTMLElement {
       save.id = 'save';
     }
     const tabRow = editing ? this.editorTabs() : kitTabs({label: 'Access', value: this.tab,
-      tabs: [['users', 'Users'], ['roles', 'Roles'], ['history', 'History']].map(([id, label]) => ({id, label, icon: TAB_ICONS[id]})),
+      tabs: [{id: 'users', label: 'Users'}, {id: 'roles', label: 'Roles'}, {id: 'history', label: 'History'}],
       onChange: id => { this.tab = id; this.say(''); this.render(); this.scrollTop(); }});
-    const main = el('main', {class: wide ? '' : 'single'}, warning, status, body);
+    // The header holds the tabs (as on HA's dashboards), so an editor names what it edits here.
+    const heading = editing ? el('h1', {class: 'edtitle'}, title) : null;
+    const main = el('main', {class: wide ? '' : 'single'}, heading, warning, status, body);
     const opts = {title, hass: this._hass, narrow: !!this._narrow, back: editing ? () => this.close() : null,
       actions: save ? [save] : [], tabs: tabRow};
     if (!this._page) {
@@ -741,9 +730,8 @@ class AccessManagerPanel extends HTMLElement {
     const draft = this.editingUser || this.editing;
     const list = this.editingUser ? this.userTabs() : this.roleTabs();
     return kitTabs({label: 'Editor', value: draft.tab,
-      // On phones the tabs are HA's bottom bar (when HA has ha-tab): just the name and icon, as the counts don't fit.
-      tabs: list.map(([id, text, count, changed, need]) => ({id, badge: changed ? 'Changed' : false, icon: TAB_ICONS[id],
-        label: count && !(this._narrow && globalThis.customElements?.get?.('ha-tab')) ? el('span', {}, text, el('span', {class: `tabcount${need ? ' need' : ''}`}, count)) : text})),
+      tabs: list.map(([id, text, count, changed, need]) => ({id, badge: changed ? 'Changed' : false,
+        label: count ? el('span', {}, text, el('span', {class: `tabcount${need ? ' need' : ''}`}, count)) : text})),
       onChange: id => { draft.tab = id; this.render(); this.scrollTop(); }});
   }
 
