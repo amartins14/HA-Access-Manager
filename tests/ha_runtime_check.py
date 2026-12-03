@@ -60,9 +60,12 @@ def fake(hass, command, reply):
 
 
 def call(hass, command, user):
-    handler, _schema = hass.data["websocket_api"][command]
+    handler, schema = hass.data["websocket_api"][command]
     connection = Connection(user)
-    handler(hass, connection, {"id": 7, "type": command})
+    msg = {"id": 7, "type": command}
+    # Validate like HA does before a handler runs: it fills defaults (2026.12's
+    # list_for_display reads its include/exclude filters from them).
+    handler(hass, connection, schema(msg) if callable(schema) else msg)
     (reply,) = connection.sent
     assert reply["success"] and reply["id"] == 7, reply
     return reply["result"]
