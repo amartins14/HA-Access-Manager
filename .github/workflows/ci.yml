@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         # The Home Assistant release lines in compat.TESTED.
-        homeassistant: ["2026.10.1", "2026.11.3"]
+        homeassistant: ["2026.10.1", "2026.11.3", "2026.12.0"]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Check policy, limits and history rules

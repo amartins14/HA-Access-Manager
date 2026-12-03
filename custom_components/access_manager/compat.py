@@ -9,7 +9,7 @@ Below MINIMUM it is known not to work.
 import re
 
 MINIMUM = "2026.10.0"
-TESTED = ("2026.10", "2026.11")  # Release lines (year.month) checked by the runtime check or live.
+TESTED = ("2026.10", "2026.11", "2026.12")  # Release lines (year.month) checked by the runtime check or live.
 
 
 def _parse(version):

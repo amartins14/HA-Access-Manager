@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.4
+
+- **Tested on Home Assistant 2026.12.** Its Python, websocket and frontend changes leave Access
+  untouched: every command and route it filters is still there, and the profile page's rows,
+  cards and sub-pages are the same. The "newer than tested" warning no longer shows on 2026.12.
+
 ## 0.14.3
 
 - **Tabs in Home Assistant's header**, as on HA's dashboards: Users, Roles and History, and the

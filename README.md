@@ -13,7 +13,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.14.3-18BCF2?style=for-the-badge" alt="Version 0.14.3">
+  <img src="https://img.shields.io/badge/version-0.14.4-18BCF2?style=for-the-badge" alt="Version 0.14.4">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
   <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -292,7 +292,7 @@ disappears when nothing is left in it.
 ## Home Assistant versions
 
 Access Manager uses parts of Home Assistant that can change between releases. It's tested on the
-release lines listed in `compat.py` (now **2026.10** and **2026.11**) and needs at least
+release lines listed in `compat.py` (now **2026.10**, **2026.11** and **2026.12**) and needs at least
 2026.10.0. On any other version it still runs, but warns in three places: the log, a repair
 under Settings → System → Repairs, and a banner at the top of the Access panel. The warning also
 lists any HA command or route it expected to filter but didn't find, since that filtering is then
