@@ -896,8 +896,10 @@ async def main():
             # HA's built-in agent caches the names it understands for everyone: built unfiltered.
             from homeassistant.components.conversation.default_agent import DefaultAgent
             agent = SimpleNamespace(hass=hass)
-            everyone = DefaultAgent._get_entity_name_tuples(agent, True)
-            assert assist_filter.as_user(guest, lambda: DefaultAgent._get_entity_name_tuples(agent, True)) == everyone
+            hass.states.async_set(bedroom, "on", {"friendly_name": "Bedroom lamp"})
+            everyone = list(DefaultAgent._get_entity_name_tuples(agent, True))
+            assert any("Bedroom lamp" in names for names in everyone), everyone
+            assert list(assist_filter.as_user(guest, lambda: DefaultAgent._get_entity_name_tuples(agent, True))) == everyone
             await settings.set(role_id, ["lovelace", "logbook"], False, history_data=False,
                                assist=False, search=False, edit_dashboard=False)
             for command, fields in (("conversation/process", {"text": "hi"}), ("assist_pipeline/run", {}),

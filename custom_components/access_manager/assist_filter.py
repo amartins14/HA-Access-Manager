@@ -88,7 +88,8 @@ def install(patcher):
         def unfiltered(self, *args, **kwargs):
             token = _USER.set(None)
             try:
-                return names(self, *args, **kwargs)
+                # Before 2026.12 HA returns a generator: build it here, while no member is set.
+                return list(names(self, *args, **kwargs))
             finally:
                 _USER.reset(token)
 
