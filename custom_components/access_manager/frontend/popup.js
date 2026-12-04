@@ -123,6 +123,32 @@ function profilePage(allowed) {
   }
 }
 
+// A dashboard section left with nothing but its heading: HA's own Overview puts a "Summaries"
+// heading over cards only admins see (Repairs, Updates), which hide themselves for members.
+// The heading is hidden the way those cards hide (the card element's `hidden`), so HA itself
+// then hides the whole section; it comes back as soon as something under it shows again.
+const emptyHeadings = new WeakSet();
+function emptySectionHeading(grid) {
+  const cards = grid.cards || [];
+  const isHeading = card => card.config?.type === 'heading' && !card.config.entities?.length
+    && !card.config.badges?.length;
+  const others = cards.filter(card => !isHeading(card));
+  const empty = !grid.lovelace?.editMode && others.length > 0 && others.every(card => card.hidden);
+  for (const card of cards.filter(isHeading)) {
+    const element = card._element;  // HuiCard keeps it here while hidden too.
+    if (!element || typeof card._updateVisibility !== 'function') continue;
+    if (empty && !element.hidden) {
+      emptyHeadings.add(element);
+      element.hidden = true;
+      card._updateVisibility();
+    } else if (!empty && emptyHeadings.has(element)) {
+      emptyHeadings.delete(element);
+      element.hidden = false;
+      card._updateVisibility();
+    }
+  }
+}
+
 async function connected() {
   for (;;) {
     const ha = document.querySelector('home-assistant');
@@ -255,6 +281,7 @@ async function start() {
   afterRender('ha-more-info-logbook', section(access.activity_data, access.activity_page, '/logbook'));
   if (!access.search || !access.assist || !access.edit_dashboard) afterRender('hui-root', dashboardMenu(access));
   if (Array.isArray(access.profile)) profilePage(access.profile);
+  afterRender('hui-grid-section', emptySectionHeading);
   if (!access.history_data) {
     afterRender('ha-more-info-dialog', dialog => {
       dialog.shadowRoot?.querySelectorAll('[slot="headerActionItems"]').forEach(button => {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.3
+
+- **No empty headings on the Overview.** HA's own Overview puts a "Summaries" heading over
+  cards only admins see (Repairs, Updates), so members got the heading with nothing under it.
+  A dashboard section left with only its heading is now hidden for members, and shows again as
+  soon as anything under it does.
+
 ## 0.15.2
 
 - **Greetings render for members.** Templates stay refused for users with a role, since they
