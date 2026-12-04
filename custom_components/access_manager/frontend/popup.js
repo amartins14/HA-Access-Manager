@@ -56,12 +56,28 @@ function hide(element, hidden) {
   if (hidden) element.style.display = 'none';
 }
 
-function profilePage(parts) {
-  const keep = new Set(parts);
+// An allow list in a shadow root: whatever matches `selector` is hidden by a style unless Access
+// marked it as kept. Something another card or a later HA adds afterwards (a sidebar
+// organiser's section, say) is hidden from the moment it appears, not only after a render.
+const KEEP = 'data-access-keep';
+function allowOnly(root, selectors) {
+  if (!root || root.querySelector('style[data-access-allow]')) return;
+  const style = document.createElement('style');
+  style.setAttribute('data-access-allow', '');
+  style.textContent = selectors.map(selector => `${selector}:not([${KEEP}])`).join(',') + '{display:none!important}';
+  root.appendChild(style);
+}
+
+function keep(element, kept) {
+  element.toggleAttribute(KEEP, Boolean(kept));
+}
+
+function profilePage(allowed) {
+  const parts = new Set(allowed);
   const paths = new Set(Object.values(PROFILE_SECTIONS)
-    .filter(([, sectionParts]) => sectionParts.some(part => keep.has(part))).map(([path]) => path));
+    .filter(([, sectionParts]) => sectionParts.some(part => parts.has(part))).map(([path]) => path));
   // The page itself: its sidebar button (and the button's tooltip).
-  if (!keep.has('page')) {
+  if (!parts.has('page')) {
     afterRender('ha-sidebar', sidebar => {
       sidebar.shadowRoot?.querySelectorAll('#sidebar-profile, [for="sidebar-profile"]').forEach(item => hide(item, true));
     });
@@ -69,17 +85,17 @@ function profilePage(parts) {
   }
   // Main page: their name card (with Edit profile and Log out), Theme, and the list of sub-pages.
   afterRender('ha-profile-dashboard', dashboard => {
+    allowOnly(dashboard.shadowRoot, ['.container > *', '.container > * .actions > *']);
     dashboard.shadowRoot?.querySelectorAll('.container > *').forEach(card => {
       if (card.querySelector('ha-user-badge')) {
+        keep(card, true);
         card.querySelectorAll('.actions > *').forEach(action =>
-          hide(action, !keep.has(action.getAttribute('variant') === 'danger' ? 'sign_out' : 'edit_profile')));
+          keep(action, parts.has(action.getAttribute('variant') === 'danger' ? 'sign_out' : 'edit_profile')));
       } else if (card.querySelector('ha-pick-theme-row')) {
-        hide(card, !keep.has('theme'));
+        keep(card, parts.has('theme'));
       } else if (card.querySelector('ha-config-navigation-list')) {
-        hide(card, !paths.size);
-      } else {
-        hide(card, true);
-      }
+        keep(card, paths.size);
+      }  // Anything else stays hidden.
     });
   });
   afterRender('ha-config-navigation-list', list => {
@@ -91,18 +107,17 @@ function profilePage(parts) {
   // Sub-pages: keep their description and the rows the role keeps; one with nothing left goes back.
   for (const [tag, [path, sectionParts]] of Object.entries(PROFILE_SECTIONS)) {
     afterRender(tag, section => {
-      if (!sectionParts.some(part => keep.has(part)) && location.pathname.startsWith(path)) {
+      if (!sectionParts.some(part => parts.has(part)) && location.pathname.startsWith(path)) {
         history.replaceState(null, '', '/profile');
         window.dispatchEvent(new CustomEvent('location-changed', {detail: {replace: true}}));
       }
+      allowOnly(section.shadowRoot, ['.container > *', '.container > ha-card > :not(.card-content)']);
       section.shadowRoot?.querySelectorAll('.container > *').forEach(child => {
         const name = child.tagName.toLowerCase();
-        if (name !== 'ha-card') { hide(child, !keep.has(PROFILE_ROWS[name])); return; }
-        [...child.children].forEach(row => {
-          const rowName = row.tagName.toLowerCase();
-          if (rowName === 'div' && row.classList.contains('card-content')) return;  // The card's description.
-          hide(row, !keep.has(PROFILE_ROWS[rowName]));
-        });
+        if (name !== 'ha-card') { keep(child, parts.has(PROFILE_ROWS[name])); return; }
+        const rows = [...child.children].filter(row => !row.classList.contains('card-content'));  // Not its description.
+        rows.forEach(row => keep(row, parts.has(PROFILE_ROWS[row.tagName.toLowerCase()])));
+        keep(child, rows.some(row => row.hasAttribute(KEEP)));
       });
     });
   }

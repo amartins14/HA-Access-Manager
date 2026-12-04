@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.1
+
+- **The profile page is a real allow list.** Cards and rows that another integration or card
+  adds to a member's profile page later (a sidebar organiser's section, for one) showed up,
+  because Access only hid what was there when the page drew. Now anything Access doesn't keep
+  is hidden by a style from the moment it appears.
+
 ## 0.15.0
 
 - **Assist knows only the member's own devices.** Home Assistant exposes entities to Assist for
