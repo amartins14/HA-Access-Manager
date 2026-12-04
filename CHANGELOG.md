@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.2
+
+- **Greetings render for members.** Templates stay refused for users with a role, since they
+  can read every device, except those that only use what the card sends: their name (`user`)
+  and the card's config, with plain text filters and no function calls. "Welcome {{ user }}" on
+  a dashboard now shows their name instead of the raw template.
+
 ## 0.15.1
 
 - **The profile page is a real allow list.** Cards and rows that another integration or card

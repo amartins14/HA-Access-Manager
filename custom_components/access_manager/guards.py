@@ -11,7 +11,8 @@
 - Templates and target lookups: HA lets any user render a template or test a condition, and
   both read every entity's state, not just the user's; target lookups list a room's devices
   and entities. Restricted users are refused these (a dashboard's template cards then show an
-  error for them instead of hidden states).
+  error for them instead of hidden states), except templates that only use the variables the
+  card sent, such as "Welcome {{ user }}" (safe_template.py).
 Admins and users without a manager role always go to HA's original handlers.
 """
 import logging
@@ -23,6 +24,7 @@ from homeassistant.core import callback
 from . import assist_filter
 from .const import PANEL_URL
 from .registry_filter import is_restricted, visible
+from .safe_template import only_variables
 from .settings import PROFILE
 
 _LOGGER = logging.getLogger(__name__)
@@ -288,7 +290,8 @@ def install(patcher, settings):
     def unfiltered_gate(handler):
         @callback
         def guarded(hass_, connection, msg):
-            if is_restricted(connection.user):
+            if is_restricted(connection.user) and not (
+                    msg.get("type") == "render_template" and only_variables(msg.get("template"), msg.get("variables"))):
                 connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, NOT_ALLOWED)
                 return None
             return handler(hass_, connection, msg)

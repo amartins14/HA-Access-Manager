@@ -822,6 +822,17 @@ async def main():
             for command in ("render_template", "subscribe_condition"):
                 assert not send(hass, command, guest)[0]["success"], f"{command} must be refused for a guest"
                 assert send(hass, command, admin)[0]["success"], f"{command} must work for admins"
+            # ...except a template that only shows what the card sent (a greeting with their name).
+            card = {"user": "Guest", "config": {"title": "Hi"}}
+            for template in ("Welcome {{ user }}", "{{ user | upper }}!", "{% if user %}Hi {{ user }}{% endif %}",
+                             "{{ config.title ~ ' ' ~ user | default('there') }}"):
+                assert send(hass, "render_template", guest, template=template, variables=card)[0]["success"], template
+            for template in ("{{ states('light.x') }}", "{{ states.light | list }}", "{{ now() }}", "{{ user.__class__ }}",
+                             "{{ user.upper() }}", "{% for s in states %}{{ s }}{% endfor %}", "{% set x = 1 %}{{ x }}",
+                             "{{ user | map(attribute='x') }}", "{{ is_state('light.x', 'on') }}", "{{ other }}", "{{ user "):
+                assert not send(hass, "render_template", guest, template=template, variables=card)[0]["success"], template
+            assert not send(hass, "render_template", guest, template="{{ user }}")[0]["success"], "no variables sent"
+            assert not send(hass, "subscribe_condition", guest, template="{{ user }}", variables=card)[0]["success"]
             # search/related has no permission check in HA: hidden rooms and devices stay hidden.
             full = related(admin, "area", "bedroom")["result"]
             assert bedroom in full.get("entity", []) and full.get("device"), full

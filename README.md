@@ -13,7 +13,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.15.1-18BCF2?style=for-the-badge" alt="Version 0.15.1">
+  <img src="https://img.shields.io/badge/version-0.15.2-18BCF2?style=for-the-badge" alt="Version 0.15.2">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
   <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -310,6 +310,9 @@ off. If HA's auth storage itself changed, setup stops instead, and existing role
 - HA lets any user render templates and test conditions, which read every entity's state. Access
   refuses these for users with a role, so a dashboard card that uses a template (such as a
   markdown card with `{{ }}`) shows an error for them instead of revealing hidden devices.
+  A template that only uses what the card itself sends (their name as `user`, the card's
+  `config`), with plain text filters and no function calls, still renders: "Welcome {{ user }}"
+  works.
 - HA has no public API for custom groups, so `auth_bridge.py` uses HA's private auth store. Setup
   refuses to run if that layout changes, and existing roles keep working.
 - The extra filtering replaces some of HA's websocket commands and HTTP routes, which aren't a
@@ -362,6 +365,7 @@ Source, in `custom_components/access_manager/`:
 | `users.py`, `access_window.py` | Users through HA's public auth API; access-window rules |
 | `registry_filter.py`, `guards.py`, `ws_patch.py` | Name filtering; pages, Activity, features; command wrapping |
 | `assist_filter.py` | Assist sees only the member's own devices |
+| `safe_template.py` | Templates a member may still render (only the card's own variables) |
 | `compat.py` | Home Assistant version check |
 | `limits.py`, `limit_guard.py` | Action limits (pure rules) and where they're applied |
 | `history.py` | Change history |
