@@ -23,7 +23,7 @@ from homeassistant.helpers.start import async_at_started
 from . import compat
 from .auth_bridge import AuthBridge, Incompatible
 from .const import DOMAIN, PANEL_URL, VERSION
-from . import guards, limit_guard, registry_filter
+from . import assist_filter, guards, limit_guard, registry_filter
 from .history import HistoryLog, describe_role_change, describe_user_change
 from .limits import clean_limits
 from .sign_in import PATH as SIGN_IN_PATH, OPEN_SECONDS, SignInCodes, SignInView, eligible
@@ -100,6 +100,7 @@ async def async_setup_entry(hass, entry):
     registry_filter.install(patcher)
     guards.install(patcher, settings)
     entry.async_on_unload(limit_guard.install(patcher, settings))
+    entry.async_on_unload(assist_filter.install(patcher))
     _report_compatibility(hass, compat.check(HA_VERSION, patcher.missing))
 
     # Pages are an allow list: roles saved as "every page" before that get today's pages, once

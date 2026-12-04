@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.0
+
+- **Assist knows only the member's own devices.** Home Assistant exposes entities to Assist for
+  everyone, so a member could ask Assist about devices outside their role. Now, while Assist
+  handles their request, it sees only the exposed entities they can read: it neither answers
+  about the others nor acts on them. Covers HA's built-in agent and AI agents, typed and by
+  voice. Admins, voice satellites and automations keep the full list.
+
 ## 0.14.4
 
 - **Tested on Home Assistant 2026.12.** Its Python, websocket and frontend changes leave Access

@@ -21,7 +21,7 @@ const FEATURES = [
   ]],
   ['Dashboard header', [
     ['search', 'Search', 'Search button and related-items lookup'],
-    ['assist', 'Assist', 'Voice and chat; answers about any device exposed to Assist'],
+    ['assist', 'Assist', 'Voice and chat about their own devices, of those exposed to Assist'],
     ['edit_dashboard', 'Edit and dashboard tools', 'Edit overview or dashboard, Unused entities, Refresh'],
   ]],
   ['Other', [
@@ -61,8 +61,8 @@ const PROFILE_PARTS = PROFILE_GROUPS.flatMap(([, items]) => items.map(([part]) =
 // (HA's person), theme, default dashboard, sidebar layout, password, two-step verification,
 // signed-in devices and tokens.
 const NEW_ROLE_PROFILE = ['page', 'sign_out', 'language', 'region', 'browser'];
-// Features: history and activity of their own devices and Search only look. Assist can control
-// whatever is exposed to it, editing changes dashboards, and notifications are shared by everyone.
+// Features: history and activity of their own devices and Search only look. Assist controls
+// their devices, editing changes dashboards, and notifications are shared by everyone.
 const NEW_ROLE_FLAGS = ['history_data', 'activity_data', 'search'];
 const FLAGS = FEATURES.flatMap(([, items]) => items.map(([flag]) => flag));
 const SHORT = {history_data: 'device history', activity_data: 'device activity', search: 'Search', assist: 'Assist',

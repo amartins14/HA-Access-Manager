@@ -20,6 +20,7 @@ from aiohttp import web
 from homeassistant.components import websocket_api
 from homeassistant.core import callback
 
+from . import assist_filter
 from .const import PANEL_URL
 from .registry_filter import is_restricted, visible
 from .settings import PROFILE
@@ -36,9 +37,8 @@ PAGE_COMMANDS = {
 }
 DATA_FLAG = {"history": "history_data", "logbook": "activity_data"}
 PAGE_ROUTES = {"history": "/api/history"}
-# Dashboard-menu features a role can switch off, with the backend they use. HA's Assist answers
-# from every entity exposed to it, not from the user's permissions, so it can reveal hidden
-# devices; it can't control them (service calls are still permission-checked).
+# Dashboard-menu features a role can switch off, with the backend they use. When Assist is on,
+# it only sees the member's own devices (assist_filter.py).
 FLAG_COMMANDS = {
     "assist": ("conversation/process", "conversation/prepare", "assist_pipeline/run"),
     "search": ("search/related",),
@@ -263,16 +263,27 @@ def install(patcher, settings):
                         connection.send_result(msg["id"], {})
                         return None
                     return handler(hass_, _Captured(connection, transform), msg)
+                if flag == "assist":
+                    return assist_filter.as_user(user, lambda: handler(hass_, connection, msg))
                 return handler(hass_, connection, msg)
             return guarded
         return wrapper
+
+    def assist_route(handler):
+        async def guarded(request):
+            user = request.get("hass_user")
+            if not settings.allows(user, "assist"):
+                return web.json_response({"message": NOT_ALLOWED}, status=403)
+            return await assist_filter.as_user_async(user, lambda: handler(request))
+        return guarded
 
     for flag, commands in FLAG_COMMANDS.items():
         for command in commands:
             if patcher.wrap(command, flag_gate(flag, command)):
                 wrapped.append(command)
     for flag, route in FLAG_ROUTES.items():
-        patcher.wrap_route(route, route_gate(lambda user, flag=flag: settings.allows(user, flag)))
+        patcher.wrap_route(route, assist_route if flag == "assist" else
+                           route_gate(lambda user, flag=flag: settings.allows(user, flag)))
 
     def unfiltered_gate(handler):
         @callback

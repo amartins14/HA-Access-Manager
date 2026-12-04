@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 
 from custom_components.access_manager.auth_bridge import AuthBridge
-from custom_components.access_manager import guards, registry_filter
+from custom_components.access_manager import assist_filter, guards, registry_filter
 from custom_components.access_manager.roles import FULL_ACCESS
 from custom_components.access_manager.settings import PROFILE_PARTS, RoleSettings
 from custom_components.access_manager.ws_patch import CommandPatcher
@@ -756,8 +756,28 @@ async def main():
             logbook_seen = fake(hass, "logbook/get_events", ["event"])
             fake(hass, "history/history_during_period", {})
             fake(hass, "media_source/browse_media", {})
-            fake(hass, "conversation/process", {"response": "ok"})
-            fake(hass, "assist_pipeline/run", None)
+            # Assist: HA's real exposed-entities store, with all three entities exposed. The stand-in
+            # commands record what Assist would see, during the request and in a task it starts.
+            from homeassistant.components.homeassistant.const import DATA_EXPOSED_ENTITIES
+            from homeassistant.components.homeassistant.exposed_entities import (
+                ExposedEntities, async_expose_entity, async_should_expose)
+            exposed = ExposedEntities(hass)
+            await exposed.async_initialize()
+            hass.data[DATA_EXPOSED_ENTITIES] = exposed
+            for entity_id in (living_room, bedroom, loose):
+                async_expose_entity(hass, "conversation", entity_id, True)
+            assist_seen = []
+            def assist_sees():
+                assist_seen.append({e for e in (living_room, bedroom, loose)
+                                    if async_should_expose(hass, "conversation", e)})
+            def assist_probe(hass_, connection, msg):
+                assist_sees()
+                async def later():  # Like HA's pipeline: work in a task the request started.
+                    assist_sees()
+                hass.async_create_task(later())
+                connection.send_result(msg["id"], {"response": "ok"})
+            for command in ("conversation/process", "assist_pipeline/run"):
+                hass.data["websocket_api"][command] = (assist_probe, None)
             fake(hass, "render_template", None)
             fake(hass, "subscribe_condition", None)
             for command in ("person/update_own_profile", "config/auth_provider/homeassistant/change_password",
@@ -779,7 +799,10 @@ async def main():
             app.router.add_get("/api/logbook", ok)
             app.router.add_get("/api/events", ok)
             app.router.add_get("/api/history/period", ok)
-            app.router.add_post("/api/conversation/process", ok)
+            async def conversation_ok(request):
+                assist_sees()
+                return web.Response(text="ok")
+            app.router.add_post("/api/conversation/process", conversation_ok)
             hass.http = SimpleNamespace(app=app)
             settings = RoleSettings(hass)
             await settings.load()
@@ -789,6 +812,8 @@ async def main():
             patcher = CommandPatcher(hass)
             registry_filter.install(patcher)
             wrapped = guards.install(patcher, settings)
+            restore_assist = assist_filter.install(patcher)
+            assert not {assist_filter.EXPOSED, assist_filter.NAMES} & set(patcher.missing), patcher.missing
             assert {"get_panels", "logbook/get_events", "history/history_during_period", "media_source/browse_media",
                     "persistent_notification/subscribe", "persistent_notification/get", "conversation/process",
                     "assist_pipeline/run", "search/related", "render_template", "subscribe_condition"} <= set(wrapped), wrapped
@@ -857,6 +882,22 @@ async def main():
             # Dashboard menu: Assist and Search on by default, refusable per role; admins unaffected.
             assert send(hass, "conversation/process", guest, text="hi")[0]["success"]
             assert (await rest("/api/conversation/process", guest)).status == 200
+            # Assist sees only the guest's own devices, in the request, its tasks and over REST.
+            await hass.async_block_till_done()
+            assert assist_seen[-3:] == [{living_room, loose}] * 3, assist_seen
+            assert send(hass, "assist_pipeline/run", guest)[0]["success"]
+            await hass.async_block_till_done()
+            assert assist_seen[-2:] == [{living_room, loose}] * 2, assist_seen
+            assert send(hass, "assist_pipeline/run", admin)[0]["success"]
+            await hass.async_block_till_done()
+            assert assist_seen[-2:] == [{living_room, bedroom, loose}] * 2, assist_seen
+            assist_sees()
+            assert assist_seen[-1] == {living_room, bedroom, loose}, "filter leaked outside a request"
+            # HA's built-in agent caches the names it understands for everyone: built unfiltered.
+            from homeassistant.components.conversation.default_agent import DefaultAgent
+            agent = SimpleNamespace(hass=hass)
+            everyone = DefaultAgent._get_entity_name_tuples(agent, True)
+            assert assist_filter.as_user(guest, lambda: DefaultAgent._get_entity_name_tuples(agent, True)) == everyone
             await settings.set(role_id, ["lovelace", "logbook"], False, history_data=False,
                                assist=False, search=False, edit_dashboard=False)
             for command, fields in (("conversation/process", {"text": "hi"}), ("assist_pipeline/run", {}),
@@ -868,6 +909,9 @@ async def main():
             assert (await rest("/api/conversation/process", admin)).status == 200
             menu = send(hass, "access_manager/my_access", guest)[0]["result"]
             assert (menu["assist"], menu["search"], menu["edit_dashboard"]) == (False, False, False), menu
+            restore_assist()
+            assert assist_filter.as_user(guest, lambda: async_should_expose(hass, "conversation", bedroom)),                 "Assist filter not removed"
+            assert "async_should_expose" not in vars(exposed)
             await settings.set(role_id, ["lovelace", "logbook"], False, history_data=False)
             # REST: the unfiltered logbook is refused to restricted users; history follows device history.
             assert (await rest("/api/logbook", guest)).status == 403
