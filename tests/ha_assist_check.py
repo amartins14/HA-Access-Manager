@@ -186,7 +186,7 @@ async def main():
             wrapped = guards.install(patcher, settings)
             restore_assist = assist_filter.install(patcher)
             assert {"conversation/process", "render_template"} <= set(wrapped), wrapped
-            assert not {assist_filter.EXPOSED, assist_filter.NAMES, assist_filter.MATCHING, assist_filter.ACTIONS} & set(patcher.missing), patcher.missing
+            assert not {assist_filter.EXPOSED, assist_filter.NAMES, assist_filter.MATCHING, assist_filter.ACTIONS, assist_filter.RECOGNITION} & set(patcher.missing), patcher.missing
 
             async def state_after(user, text):
                 response = await ask(hass, user, text)
@@ -194,19 +194,26 @@ async def main():
 
             # Not their device: Assist neither finds nor controls it, and answers as for a device
             # that doesn't exist (not "Bedroom light is not exposed", which says it exists).
-            unknown = speech(await ask(hass, member, "turn on the kitchen light"))
-            assert unknown == "Sorry, I am not aware of any device called kitchen", unknown
-            for text, name in (("turn on the bedroom light", "Bedroom light"),
-                               ("is the bedroom light on", "Bedroom light"),
-                               ("what is the garage temperature", "Garage temperature")):
-                response, states = await state_after(member, text)
-                assert response["response_type"] == "error", (text, response)
-                assert speech(response) == f"Sorry, I am not aware of any device called {name}", (text, speech(response))
-                assert states["bedroom"] == "off", text
-                assert "4" not in speech(response), "hidden sensor's value leaked"
-            response, states = await state_after(member, "turn on the lights in the bedroom")
-            assert speech(response) == "Sorry, I am not aware of any area called Bedroom", speech(response)
-            assert states["bedroom"] == "off"
+            # Each request about a hidden device or room gets, word for word, the reply for the
+            # same request about one that doesn't exist (the attic, the cellar, the shed).
+            for hidden, missing in (("turn on the bedroom light", "turn on the attic light"),
+                                    ("Turn on the Bedroom Light", "Turn on the Attic Light"),
+                                    ("is the bedroom light on", "is the attic light on"),
+                                    ("what is the garage temperature", "what is the cellar temperature"),
+                                    ("what is the temperature in the garage", "what is the temperature in the cellar"),
+                                    ("turn on the lights in the bedroom", "turn on the lights in the attic"),
+                                    ("turn off the bedroom", "turn off the attic")):
+                response, states = await state_after(member, hidden)
+                expected = (await ask(hass, member, missing))["speech"]["plain"]["speech"]
+                for word_hidden, word_missing in (("bedroom", "attic"), ("Bedroom", "Attic"), ("garage", "cellar")):
+                    expected = expected.replace(word_missing, word_hidden)
+                assert response["response_type"] == "error", (hidden, response)
+                assert speech(response) == expected, (hidden, speech(response), expected)
+                assert states["bedroom"] == "off" and "4" not in speech(response), hidden
+            # ...also right after an admin asked the same (HA caches recognition by text alone).
+            await ask(hass, admin, "is the bedroom light on")
+            assert speech(await ask(hass, member, "is the bedroom light on")) == \
+                speech(await ask(hass, member, "is the attic light on")).replace("attic", "bedroom")
 
             # Their own device: read and controlled.
             response, states = await state_after(member, "turn on the living room light")

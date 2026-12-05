@@ -11,11 +11,13 @@ guards.py) run HA's handler inside `as_user`, and the tasks HA starts for the re
 pipeline, the agent) inherit it. Anything else (admins, voice satellites, automations) sees the
 global list as before.
 
-HA's built-in agent caches the names it recognizes for everyone; that list is always built
-without the member, so it stays the same for all users. So that a recognized name of a device or
-room outside their role doesn't get "Bedroom light is not exposed" (telling them it exists),
-Assist matches a member's request only against the entities they can read, and the rooms and
-floors those are in: the reply is then the one for a name that doesn't exist.
+HA's built-in agent caches the names it recognizes for everyone; that cache is always built
+without the member, so it stays the same for all users. A member's request is recognized with
+their own lists instead: the names of the exposed entities they can read, and the rooms and
+floors those are in. A device or room outside their role is then a name Assist doesn't know,
+and the reply is word for word the one for a name that doesn't exist (not "Bedroom light is
+not exposed", which tells them it exists). Matching, for HA's agent and AI agents alike, also
+only considers what they can read.
 
 View-only devices are read but not controlled: an action ("turn off all the lights") acts only
 on the devices the member can control, and fails when none of them is.
@@ -33,6 +35,7 @@ _STRICT_NAME = contextvars.ContextVar("access_manager_assist_strict_name", defau
 EXPOSED = "Assist exposed entities"  # Shown with the version check when HA lacks it.
 NAMES = "Assist name list"
 MATCHING = "Assist target matching"
+RECOGNITION = "Assist recognition"
 ACTIONS = "Assist actions"
 
 
@@ -104,6 +107,7 @@ def install(patcher):
 
         DefaultAgent._get_entity_name_tuples = unfiltered
         undo.append(lambda: setattr(DefaultAgent, "_get_entity_name_tuples", names))
+        undo.extend(_install_recognition(hass, patcher, DefaultAgent, names))
     else:
         # The names would then follow whoever first used Assist: never more than they may
         # know, but others may not be understood until HA rebuilds the list.
@@ -219,3 +223,136 @@ def _install_matching(hass, patcher):
                         "refused by Home Assistant itself")
         patcher.missing.append(ACTIONS)
     return undo
+
+
+def _install_recognition(hass, patcher, agent_class, names):
+    """Recognize a member's request with names they may know, on a copy of HA's agent.
+
+    The copy shares everything but the name lists and the recognition cache (keyed by the text
+    alone, so shared it would carry one user's result to another), so the agent's own lists and
+    cache are never touched by a member.
+    """
+    import copy
+
+    methods = [name for name in ("async_recognize_intents", "async_recognize_intent")
+               if callable(getattr(agent_class, name, None))]
+    try:
+        from hassil.intents import TextSlotList
+        from homeassistant.components.conversation.default_agent import IntentCache
+    except ImportError:
+        methods = []
+    if not methods or not all(hasattr(agent_class, a) for a in ("_make_slot_lists", "_get_unexposed_entity_names")):
+        _LOGGER.warning("Access Manager: Assist's recognition not found; Assist may tell a member "
+                        "that a device outside their role exists")
+        patcher.missing.append(RECOGNITION)
+        return []
+
+    async def member_agent(agent, user):
+        shared = await agent._make_slot_lists()  # Built without the member (see unfiltered).
+        areas = visible(hass, user)[2]
+
+        from homeassistant.helpers import area_registry as ar, floor_registry as fr
+        area_entries = [a for a in ar.async_get(hass).async_list_areas() if a.id in areas]
+        floor_ids = {a.floor_id for a in area_entries if a.floor_id}
+        known = {name for a in area_entries for name in (a.name, *a.aliases)}
+        known |= {name for f in fr.async_get(hass).async_list_floors() if f.floor_id in floor_ids
+                  for name in (f.name, *f.aliases)}
+
+        def in_areas(value, every):
+            ids = (value.metadata or {}).get("area_ids")
+            if not ids:  # Before 2026.12 a value is only the room's or floor's name.
+                return value.value_out in known
+            return ids <= areas if every else bool(ids & areas)
+
+        lists = dict(shared)
+        lists["name"] = TextSlotList.from_tuples(list(names(agent, True)), allow_template=False)
+        for key, every in (("area", True), ("floor", False)):
+            if isinstance(shared.get(key), TextSlotList):
+                lists[key] = TextSlotList(name=shared[key].name,
+                                          values=[v for v in shared[key].values if in_areas(v, every)])
+        member = copy.copy(agent)
+        member._slot_lists = lists
+        # HA's second try, with unexposed names, only finds names to say "is not exposed": a
+        # member gets the reply for a name that doesn't exist for those too.
+        member._unexposed_names_list = TextSlotList(name="name", values=[])
+        member._intent_cache = IntentCache(capacity=1)
+        return member
+
+    undo = []
+    for method in methods:
+        original = getattr(agent_class, method)
+
+        async def recognize(self, *args, _original=original, **kwargs):
+            user = _USER.get()
+            if user is None:
+                return await _original(self, *args, **kwargs)
+            return await _original(await member_agent(self, user), *args, **kwargs)
+
+        setattr(agent_class, method, recognize)
+        undo.append(lambda method=method, original=original: setattr(agent_class, method, original))
+    undo.extend(_install_gazetteer(hass, agent_class))
+    return undo
+
+
+def _install_gazetteer(hass, agent_class):
+    """The agent's fallback for sentences it can't parse reads a snapshot of the
+    home (rooms, floors, exposed entities). A member's request reads a snapshot of theirs, and
+    the shared one is always built without a member."""
+    import copy
+
+    fallback = getattr(agent_class, "_async_gazetteer_fallback", None)
+    try:
+        from homeassistant.components.conversation import gazetteer
+    except ImportError:
+        return []
+    # async_get_matcher since 2026.11, _async_get_matcher before.
+    getter = next((name for name in ("async_get_matcher", "_async_get_matcher")
+                   if callable(getattr(gazetteer.GazetteerFallback, name, None))), None)
+    shared_matcher = getattr(gazetteer.GazetteerFallback, getter, None) if getter else None
+    if not (callable(fallback) and callable(shared_matcher) and callable(getattr(gazetteer, "async_build_home", None))
+            and callable(getattr(gazetteer, "_build_matcher", None))):
+        return []
+    homes = {}  # user id -> (home, matcher): rebuilt when what they may know changes.
+
+    async def unfiltered(self):
+        token = _USER.set(None)
+        try:
+            return await shared_matcher(self)
+        finally:
+            _USER.reset(token)
+
+    def member_gazetteer(shared, user):
+        async def get_matcher():
+            base = await unfiltered(shared)
+            home = gazetteer.async_build_home(hass)  # Exposed entities they can read.
+            areas = visible(hass, user)[2]
+            home["areas"] = {key: spec for key, spec in home["areas"].items() if key in areas}
+            used = {spec.get("floor") for spec in home["areas"].values()}
+            home["floors"] = {key: spec for key, spec in home["floors"].items() if key in used}
+            cached = homes.get(user.id)
+            if cached is not None and cached[0] == home:
+                return cached[1]
+            matcher = await hass.async_add_executor_job(gazetteer._build_matcher, base, home)
+            homes[user.id] = (home, matcher)
+            return matcher
+
+        member = copy.copy(shared)
+        setattr(member, getter, get_matcher)
+        return member
+
+    async def member_fallback(self, *args, **kwargs):
+        user = _USER.get()
+        if user is None or getattr(self, "_gazetteer", None) is None:
+            return await fallback(self, *args, **kwargs)
+        agent = copy.copy(self)
+        agent._gazetteer = member_gazetteer(self._gazetteer, user)
+        return await fallback(agent, *args, **kwargs)
+
+    setattr(gazetteer.GazetteerFallback, getter, unfiltered)
+    agent_class._async_gazetteer_fallback = member_fallback
+
+    def restore():
+        setattr(gazetteer.GazetteerFallback, getter, shared_matcher)
+        agent_class._async_gazetteer_fallback = fallback
+        homes.clear()
+    return [restore]

@@ -813,7 +813,7 @@ async def main():
             registry_filter.install(patcher)
             wrapped = guards.install(patcher, settings)
             restore_assist = assist_filter.install(patcher)
-            assert not {assist_filter.EXPOSED, assist_filter.NAMES, assist_filter.MATCHING, assist_filter.ACTIONS} & set(patcher.missing), patcher.missing
+            assert not {assist_filter.EXPOSED, assist_filter.NAMES, assist_filter.MATCHING, assist_filter.ACTIONS, assist_filter.RECOGNITION} & set(patcher.missing), patcher.missing
             assert {"get_panels", "logbook/get_events", "history/history_during_period", "media_source/browse_media",
                     "persistent_notification/subscribe", "persistent_notification/get", "conversation/process",
                     "assist_pipeline/run", "search/related", "render_template", "subscribe_condition"} <= set(wrapped), wrapped
