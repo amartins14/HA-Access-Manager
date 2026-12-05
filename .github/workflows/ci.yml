@@ -32,6 +32,8 @@ jobs:
             while IFS= read -r -d '' file; do node --input-type=module --check < "$file" || exit 1; done
       - name: Render the admin panel
         run: node tests/test_panel.mjs
+      - name: Check that members only see what their role keeps (popup.js)
+        run: node tests/test_popup.mjs
       - name: Check against real HA ${{ matrix.homeassistant }} (auth, registries, permissions; no network)
         run: >-
           docker run --rm --network none

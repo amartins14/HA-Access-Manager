@@ -746,11 +746,13 @@ async def main():
             for entity_id in (living_room, bedroom, loose):
                 hass.states.async_set(entity_id, "on")
             panels = {key: {"url_path": key} for key in
-                      ("home", "lovelace", "logbook", "history", "media-browser", "profile", "notfound", "config")}
+                      ("home", "lovelace", "logbook", "history", "media-browser", "profile", "notfound", "config",
+                       "_my_redirect", "untitled-panel")}
             fake(hass, "get_panels", panels)
             hass.data["frontend_panels"] = {key: SimpleNamespace(
                 require_admin=key == "config", sidebar_icon=None,
-                sidebar_title=None if key in ("lovelace", "notfound", "profile") else key) for key in panels}
+                sidebar_title=None if key in ("lovelace", "notfound", "profile", "_my_redirect", "untitled-panel")
+                else key) for key in panels}
             assert [p["url_path"] for p in guards.page_catalog(hass)] == [
                 "home", "logbook", "lovelace", "history", "media-browser"], guards.page_catalog(hass)
             logbook_seen = fake(hass, "logbook/get_events", ["event"])
@@ -854,9 +856,10 @@ async def main():
                 "assist": True, "search": True, "edit_dashboard": True, "profile": list(PROFILE_PARTS)}
             assert send(hass, "access_manager/my_access", admin)[0]["result"] is None
             await settings.set(role_id, ["lovelace", "history"], False, activity_data=False)
-            # Internal routes (notfound) and admin-only panels are never removed by a role.
+            # An allow list: HA's own routes (notfound, the my-link redirect) and admin-only panels are
+            # never removed by a role; a panel with no sidebar title that an integration adds is.
             assert set(send(hass, "get_panels", guest)[0]["result"]) == {"lovelace", "history", "profile",
-                                                                       "notfound", "config"}
+                                                                       "notfound", "_my_redirect", "config"}
             assert set(send(hass, "get_panels", admin)[0]["result"]) == set(panels)
             for command in ("logbook/get_events", "media_source/browse_media"):
                 assert send(hass, command, guest, start_time="x")[0]["error"] == "unauthorized", command
