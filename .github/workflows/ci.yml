@@ -40,6 +40,12 @@ jobs:
           -v "$PWD:/work:ro" -w /work --entrypoint python3
           ghcr.io/home-assistant/home-assistant:${{ matrix.homeassistant }}
           tests/ha_runtime_check.py
+      - name: Check a member's Assist and templates in real HA ${{ matrix.homeassistant }} (no network)
+        run: >-
+          docker run --rm --network none
+          -v "$PWD:/work:ro" -w /work --entrypoint python3
+          ghcr.io/home-assistant/home-assistant:${{ matrix.homeassistant }}
+          tests/ha_assist_check.py
 
   hassfest:
     runs-on: ubuntu-latest

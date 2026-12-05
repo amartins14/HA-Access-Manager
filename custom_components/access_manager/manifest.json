@@ -6,6 +6,7 @@
     "conversation",
     "energy",
     "history",
+    "intent",
     "logbook",
     "media_source",
     "persistent_notification",
@@ -29,5 +30,5 @@
   "issue_tracker": "https://github.com/amartins14/HA-Access-Manager/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.15.4"
+  "version": "0.15.5"
 }

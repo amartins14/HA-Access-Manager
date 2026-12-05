@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.15.5
+
+- **Assist no longer names devices outside a member's role.** Asked about one ("turn on the
+  bedroom light", "what is the garage temperature"), it answered "Bedroom light is not exposed",
+  which tells them the device exists. Their request is now understood with only the names of
+  their own devices, rooms and floors, so the reply is word for word the one for a device or
+  room that doesn't exist.
+- **View-only devices in Assist actions.** "Turn off all the lights" also tried the lights a
+  member can only see: Home Assistant refused those, but Assist still said it turned off all of
+  them and logged an error. Assist now acts only on the devices they can control.
+- Tests run a member's Assist through Home Assistant's own agent and AI agents' Assist tools, and
+  card templates through its own template rendering, on every tested Home Assistant release.
+
 ## 0.15.4
 
 - **Every filtered surface is an allow list.** The profile page became one in 0.15.1; the rest
