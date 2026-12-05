@@ -1,16 +1,30 @@
 # Changelog
 
-## 0.15.4
+## 0.15.5
 
 - **Assist no longer names devices outside a member's role.** Asked about one ("turn on the
   bedroom light", "what is the garage temperature"), it answered "Bedroom light is not exposed",
-  which tells them the device exists. It now gives the same answer as for a device that doesn't
-  exist, and the same for rooms and floors they have nothing in.
+  which tells them the device exists. Their request is now understood with only the names of
+  their own devices, rooms and floors, so the reply is word for word the one for a device or
+  room that doesn't exist.
 - **View-only devices in Assist actions.** "Turn off all the lights" also tried the lights a
   member can only see: Home Assistant refused those, but Assist still said it turned off all of
   them and logged an error. Assist now acts only on the devices they can control.
 - Tests run a member's Assist through Home Assistant's own agent and AI agents' Assist tools, and
   card templates through its own template rendering, on every tested Home Assistant release.
+
+## 0.15.4
+
+- **Every filtered surface is an allow list.** The profile page became one in 0.15.1; the rest
+  still hid only what Access knew about, so anything new showed. Now, for members:
+  - the dashboard header (and its ⋮ menu) shows only Search, Assist and the editing tools the
+    role keeps; a button a later HA or another panel adds stays hidden;
+  - the device popup header shows only History (with the device data), the phone app's
+    **Add to** and a camera's snapshot download; any other button or menu item stays hidden;
+  - once a role has a page list, a page with no sidebar entry that an integration adds is no
+    longer sent to its members. HA's own routes (an unknown address, my.home-assistant.io
+    links) and roles without a page list are unchanged.
+  - Items that appear after a header draws are hidden from the moment they appear.
 
 ## 0.15.3
 

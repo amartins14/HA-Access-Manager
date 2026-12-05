@@ -13,7 +13,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.15.4-18BCF2?style=for-the-badge" alt="Version 0.15.4">
+  <img src="https://img.shields.io/badge/version-0.15.5-18BCF2?style=for-the-badge" alt="Version 0.15.5">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
   <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -249,7 +249,9 @@ the room HA shows it in.
 - **Sidebar pages:** a page a role doesn't get is removed from the list HA sends that user, so the
   app has no route to it, even by address. Media (`media_source/*`) and Energy (`energy/*`) data
   is refused with the page. Pages like Map or dashboards only read states, so the room rules
-  already limit them. Roles saved before 0.14.0 with every page on get the pages there were when
+  already limit them. Once a role has a page list, a page with no sidebar entry that an
+  integration adds is removed too; only HA's own routes (an unknown address, my.home-assistant.io
+  links) stay. Roles saved before 0.14.0 with every page on get the pages there were when
   0.14.0 first started.
 - **Profile page:** the page itself is removed like any other page, and its sidebar button is
   hidden. Its parts are shown only when Access knows them and the role keeps them, so whatever a
@@ -262,8 +264,11 @@ the room HA shows it in.
 - **Device popups:** *History of their devices* and *Activity of their devices* control the data
   itself. Data on, page off: the popup keeps its graph and list without the **Show more** link.
   Data off: `history/*` and `/api/history`, or `logbook/*`, are refused, and the popup's
-  section and header History button are removed, along with the sidebar page. The popup changes
-  come from a small script (`popup.js`) that does nothing for admins and users without a role.
+  section and header History button are removed, along with the sidebar page. The popup header
+  is an allow list: members keep History (with the data), the phone app's **Add to** and a
+  camera's snapshot download; any other button or ⋮ item, including ones a later HA adds, stays
+  hidden. The popup changes come from a small script (`popup.js`) that does nothing for admins
+  and users without a role.
 - **Activity:** HA's logbook doesn't check permissions. For users with a role, Access limits every
   Activity request to entities they can read; the REST logbook is refused for them.
 - **Admin-only pages** (add-ons like File editor or Terminal, admin-only dashboards, Access itself)
@@ -275,7 +280,8 @@ the room HA shows it in.
 
 The header of every dashboard and area page has Search, Assist and editing tools (Edit, Refresh,
 Unused entities), in the ⋮ menu on phones. Each can be switched off per role; the ⋮ button
-disappears when nothing is left in it.
+disappears when nothing is left in it. For members the header is an allow list: a button or menu
+item Access doesn't know (one a later HA or another panel adds) stays hidden.
 
 - **Assist** off refuses `conversation/process`, `conversation/prepare`, `assist_pipeline/run`
   and `/api/conversation/process`. With Assist on, it only knows the member's own devices:
