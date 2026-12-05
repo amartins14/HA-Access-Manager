@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.15.4
+
+- **Every filtered surface is an allow list.** The profile page became one in 0.15.1; the rest
+  still hid only what Access knew about, so anything new showed. Now, for members:
+  - the dashboard header (and its ⋮ menu) shows only Search, Assist and the editing tools the
+    role keeps; a button a later HA or another panel adds stays hidden;
+  - the device popup header shows only History (with the device data), the phone app's
+    **Add to** and a camera's snapshot download; any other button or menu item stays hidden;
+  - once a role has a page list, a page with no sidebar entry that an integration adds is no
+    longer sent to its members. HA's own routes (an unknown address, my.home-assistant.io
+    links) and roles without a page list are unchanged.
+  - Items that appear after a header draws are hidden from the moment they appear.
+
 ## 0.15.3
 
 - **No empty headings on the Overview.** HA's own Overview puts a "Summaries" heading over

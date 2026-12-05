@@ -1,7 +1,8 @@
 """Per-role pages, Activity filtering and notification hiding.
 
-- Pages: a page a role doesn't get is removed from `get_panels` (so the app has no route to
-  it, even by URL), and the backend commands that page reads are refused for that role.
+- Pages: `get_panels` is an allow list: a page a role doesn't get, or a panel with no sidebar
+  entry that Access doesn't know, is removed (so the app has no route to it, even by URL), and
+  the backend commands that page reads are refused for that role.
 - Activity: HA's logbook does not check entity permissions. Restricted users only get
   events for entities they can read.
 - Notifications: HA's persistent notifications are global; a role can hide them entirely.
@@ -51,6 +52,9 @@ LOGBOOK_ROUTE = "/api/logbook"  # REST logbook is unfiltered and unused by the a
 EVENTS_ROUTE = "/api/events"  # Lists every event type (so installed integrations) to any user: same.
 TITLES = {"home": "Overview", "lovelace": "Default dashboard", "logbook": "Activity", "history": "History",
           "media-browser": "Media", "map": "Map", "energy": "Energy", "todo": "To-do lists", "calendar": "Calendar"}
+# HA's own routes without a sidebar entry that the app needs to work (an unknown address, and
+# the my.home-assistant.io redirect). The only panels outside the page list a role always keeps.
+APP_ROUTES = frozenset({"notfound", "_my_redirect"})
 NOT_ALLOWED = "Not available for your role"
 # Commands that read any entity regardless of permissions: refused for restricted users.
 # The first must exist; the others are newer and wrapped only when HA has them.
@@ -180,12 +184,27 @@ def install(patcher, settings):
     def panels_wrapper(handler):
         @callback
         def get_panels(hass_, connection, msg):
-            if settings.for_user(connection.user) is None:
+            role = settings.for_user(connection.user)
+            if role is None:
                 return handler(hass_, connection, msg)
             user = connection.user
-            blockable = {page["url_path"] for page in page_catalog(hass)} | {PROFILE}
-            return handler(hass_, _FilteredPanels(
-                connection, lambda key: key not in blockable or settings.allows_page(user, key)), msg)
+            # Once a role has a page list, it is an allow list: a page the role keeps, HA's own
+            # routes, and admin-only panels (HA itself leaves those out for non-admins). A panel
+            # with no sidebar title that an integration adds is none of these, so it is off too.
+            # A role without a page list keeps HA's defaults (installing changes nothing).
+            pages = {page["url_path"] for page in page_catalog(hass)} | {PROFILE}
+            panels = hass.data.get("frontend_panels") or {}
+            overrides = hass.data.get("frontend_panels_config") or {}
+
+            def admin_only(key):
+                panel = panels.get(key)
+                return (overrides.get(key) or {}).get("require_admin", getattr(panel, "require_admin", False))
+
+            def allowed(key):
+                if key in pages:
+                    return settings.allows_page(user, key)
+                return role["pages"] is None or key in APP_ROUTES or admin_only(key)
+            return handler(hass_, _FilteredPanels(connection, allowed), msg)
         return get_panels
 
     def gate(page, command):

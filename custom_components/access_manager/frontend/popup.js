@@ -1,36 +1,51 @@
-// Access Manager: removes the parts of HA's device popups, dashboard menu and profile page that
-// the user's role doesn't get. Loaded for every user; admins and users without a role get null and nothing
+// Access Manager: shows only the parts of HA's device popups, dashboard menu and profile page that
+// the user's role gets. Loaded for every user; admins and users without a role get null and nothing
 // changes. Presentation only: the server already refuses what these parts would use.
 // It also shows the "Choose your own password" screen to users with a temporary password.
 // Items are matched by their Material Design icon, because their labels are translated.
-const CHART_ICON = 'M9 17H7V10H9V17'; // mdiChartBoxOutline: the popup header's History button
-const MENU_ICONS = {
+// Toolbars are allow lists too: a button or menu item shows only when its icon is one Access
+// knows and the role keeps, so whatever HA or another integration adds later stays hidden.
+const ICONS = {
+  history: ['M9 17H7V10H9V17'], // mdiChartBoxOutline: the popup header's History button
+  add_to: ['M18 11H15V14H13V11H10V9H13V6H15V9H18'], // mdiPlusBoxMultipleOutline: "Add to" the phone app
+  snapshot: ['M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z'], // mdiDownload: a camera's snapshot
   search: ['M9.5,3A6.5,6.5 0 0,1 16,9.5'], // mdiMagnify
   assist: ['M9,22A1,1 0 0,1 8,21V18H4'], // mdiCommentProcessingOutline
   // Edit overview/dashboard (mdiPencil) plus a dashboard's own tools: Refresh, Unused entities.
   edit_dashboard: ['M20.71,7.04C21.1,6.65', 'M17.65,6.35C16.2,4.9', 'M11,13.5V21.5H3V13.5'],
 };
-const MORE_ICON = 'M12,16A2,2 0 0,1 14,18'; // mdiDotsVertical: the narrow-screen ⋮ menu
+
+function iconsFor(parts) {
+  return parts.flatMap(part => ICONS[part] || []);
+}
+
+// Items in a toolbar slot: an icon button, or a menu (its ⋮ or other trigger plus items with
+// an icon). A menu shows while one of its items does.
+function allowIcons(shadow, slot, icons) {
+  if (!shadow) return;
+  const item = `[slot="${slot}"]`;
+  allowOnly(shadow, [item, `${item} > :not([slot="trigger"])`]);
+  const known = el => Boolean(el) && icons.some(path => (el.path || '').startsWith(path));
+  shadow.querySelectorAll(item).forEach(element => {
+    const children = [...element.children];
+    if (!children.some(child => child.getAttribute('slot') === 'trigger')) { keep(element, known(element)); return; }
+    const entries = children.filter(child => child.getAttribute('slot') !== 'trigger');
+    entries.forEach(entry => keep(entry, known(entry.querySelector('ha-svg-icon[slot="icon"]'))));
+    keep(element, entries.some(entry => entry.hasAttribute(KEEP)));
+  });
+}
 
 function dashboardMenu(access) {
-  const hidden = Object.entries(MENU_ICONS).filter(([flag]) => !access[flag]).flatMap(([, paths]) => paths);
-  return root => {
-    const shadow = root.shadowRoot;
-    if (!shadow) return;
-    const matches = el => hidden.some(path => (el.path || '').startsWith(path));
-    // Wide screens: toolbar icon buttons. Narrow screens: menu items whose icon matches.
-    shadow.querySelectorAll('ha-icon-button').forEach(button => { if (matches(button)) button.style.display = 'none'; });
-    shadow.querySelectorAll('ha-svg-icon[slot="icon"]').forEach(icon => {
-      if (matches(icon) && icon.parentElement) icon.parentElement.style.display = 'none';
-    });
-    // Drop the ⋮ menu itself when nothing in it is left.
-    shadow.querySelectorAll('ha-icon-button[slot="trigger"]').forEach(trigger => {
-      if (!(trigger.path || '').startsWith(MORE_ICON) || !trigger.parentElement) return;
-      const menu = trigger.parentElement;
-      const items = [...menu.children].filter(child => child !== trigger);
-      if (items.length && items.every(item => item.style.display === 'none')) menu.style.display = 'none';
-    });
-  };
+  const icons = iconsFor(['search', 'assist', 'edit_dashboard'].filter(flag => access[flag]));
+  return root => allowIcons(root.shadowRoot, 'actionItems', icons);
+}
+
+// Device popup header: History (with the device data), and the phone app's "Add to" and a
+// camera's snapshot, which only use what the popup already shows. Settings, Related, Details
+// and anything newer are HA's admin tools or unknown: hidden.
+function popupHeader(access) {
+  const icons = iconsFor(['add_to', 'snapshot', ...(access.history_data ? ['history'] : [])]);
+  return dialog => allowIcons(dialog.shadowRoot, 'headerActionItems', icons);
 }
 
 // The profile page, as an allow list: each row, card and sub-page is shown only when it is one
@@ -279,16 +294,10 @@ async function start() {
   if (!access) return;
   afterRender('ha-more-info-history', section(access.history_data, access.history_page, '/history'));
   afterRender('ha-more-info-logbook', section(access.activity_data, access.activity_page, '/logbook'));
-  if (!access.search || !access.assist || !access.edit_dashboard) afterRender('hui-root', dashboardMenu(access));
+  afterRender('hui-root', dashboardMenu(access));
   if (Array.isArray(access.profile)) profilePage(access.profile);
   afterRender('hui-grid-section', emptySectionHeading);
-  if (!access.history_data) {
-    afterRender('ha-more-info-dialog', dialog => {
-      dialog.shadowRoot?.querySelectorAll('[slot="headerActionItems"]').forEach(button => {
-        if ((button.path || '').startsWith(CHART_ICON)) button.style.display = 'none';
-      });
-    });
-  }
+  afterRender('ha-more-info-dialog', popupHeader(access));
 }
 
 if (!window.__accessManagerPopup) {
