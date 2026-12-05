@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.15.4
+
+- **Assist no longer names devices outside a member's role.** Asked about one ("turn on the
+  bedroom light", "what is the garage temperature"), it answered "Bedroom light is not exposed",
+  which tells them the device exists. It now gives the same answer as for a device that doesn't
+  exist, and the same for rooms and floors they have nothing in.
+- **View-only devices in Assist actions.** "Turn off all the lights" also tried the lights a
+  member can only see: Home Assistant refused those, but Assist still said it turned off all of
+  them and logged an error. Assist now acts only on the devices they can control.
+- Tests run a member's Assist through Home Assistant's own agent and AI agents' Assist tools, and
+  card templates through its own template rendering, on every tested Home Assistant release.
+
 ## 0.15.3
 
 - **No empty headings on the Overview.** HA's own Overview puts a "Summaries" heading over
