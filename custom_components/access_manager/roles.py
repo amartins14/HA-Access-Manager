@@ -125,3 +125,24 @@ def entity_policy(levels):
     later stays hidden until Access adds it."""
     return {"entities": {"entity_ids": {entity_id: _grant(level) for entity_id, level in levels.items()}}
             if levels else {}}
+
+
+RANK = {NONE: 0, READ: 1, CONTROL: 2}
+
+
+def room_granted(index, areas, devices, entities, before):
+    """Entities a role now reaches only through their room's level for new devices, at a higher
+    level than `before` ({entity_id: level}, what HA had for the role), as {entity_id: level}.
+
+    These are the devices and entities that joined a room (added to HA, or moved there) whose
+    "New devices" level is See or Control. Entities with a setting of their own, or on a device
+    with one, are left out: an admin chose those.
+    """
+    result = {}
+    for entity_id, device_id, area_id in index:
+        if entity_id in entities or (device_id and device_id in devices):
+            continue
+        level = areas.get(area_id) or NONE
+        if RANK.get(level, 0) > RANK.get(before.get(entity_id, NONE), 0):
+            result[entity_id] = level
+    return result

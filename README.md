@@ -13,7 +13,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.15.5-18BCF2?style=for-the-badge" alt="Version 0.15.5">
+  <img src="https://img.shields.io/badge/version-0.16.0-18BCF2?style=for-the-badge" alt="Version 0.16.0">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
   <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -177,7 +177,10 @@ changes. **Save** in the top bar saves all of them.
   Picking a level for a room, device or floor sets everything below it; when what's below
   differs, it lists what will change and asks first. **New devices**, inside each room, is what
   devices added to that room later get, and **New devices** next to **All rooms** sets it for
-  every room; changing it leaves the devices already there as they are. Floors are headings
+  every room; changing it leaves the devices already there as they are. When a device joins a
+  room (added to Home Assistant or moved there) and gets See or Control from its **New devices**
+  level, Access tells you in **Settings → System → Repairs**: the device, the room and which roles
+  can now see or control it. Only administrators see Repairs. Floors are headings
   with an **All** button, and **All rooms** sits next to one search box for rooms, devices and
   entities. Things in no room are listed under *Elsewhere* and are hidden until given a level.
 - **Default access duration** (Settings): how long new members may sign in; picking the role for a user

@@ -11,7 +11,8 @@ from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.event import async_call_later
 
-from .roles import entity_policy, resolve
+from . import notices
+from .roles import entity_policy, resolve, room_granted
 
 _LOGGER = logging.getLogger(__name__)
 REBUILD_DELAY = 2  # Seconds: registry changes come in bursts (an integration adding devices).
@@ -56,12 +57,24 @@ class RoleCompiler:
 
     async def rebuild(self):
         index = entity_index(self.hass)
-        policies = {}
+        policies, granted, names = {}, {}, {}
         for role in self.bridge.roles():
             grants = self.settings.grants(role["id"])
             if grants is not None and role["editable"]:
                 policies[role["id"]] = self.policy(grants, index)
+                # What HA has now is the baseline. A role still granting whole rooms in HA
+                # (before its one-time conversion) has none, so it raises nothing.
+                if not role["areas"]:
+                    new = room_granted(index, grants["areas"], grants["devices"], grants["entities"], role["entities"])
+                    if new:
+                        granted[role["id"]], names[role["id"]] = new, role["name"]
         await self.bridge.set_policies(policies)
+        notices.forget_missing(self.hass, index)
+        if granted:
+            items = notices.describe(self.hass, index, granted, names)
+            notices.report(self.hass, items)
+            _LOGGER.info("Access Manager gave new devices access from their room: %s",
+                         "; ".join(f"{item['device']} ({item['room']})" for item in items))
 
     @callback
     def schedule(self, _event=None):
