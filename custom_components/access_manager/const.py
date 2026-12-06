@@ -1,4 +1,4 @@
 """Shared constants."""
 DOMAIN = "access_manager"
-VERSION = "0.15.5"
+VERSION = "0.16.0"
 PANEL_URL = "access-manager"

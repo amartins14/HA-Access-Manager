@@ -95,3 +95,30 @@ class ResolveTests(unittest.TestCase):
             roles.validate_overrides({"d9": "read"}, {"d1"}, "devices")
         with self.assertRaises(ValueError):
             roles.validate_overrides({"d1": "all"}, {"d1"}, "devices")
+
+
+class RoomGrantedTests(unittest.TestCase):
+    INDEX = [("light.lamp", "dev_lamp", "living_room"), ("switch.plug", "dev_plug", "living_room"),
+             ("sensor.plug_power", "dev_plug", "living_room"), ("sensor.loose", None, "office"),
+             ("light.bed", "dev_bed", "bedroom")]
+
+    def test_new_device_in_a_room_with_a_level_is_reported(self):
+        before = {"light.lamp": "control"}
+        self.assertEqual(roles.room_granted(self.INDEX, {"living_room": "control", "office": "read"}, {}, {}, before),
+                         {"switch.plug": "control", "sensor.plug_power": "control", "sensor.loose": "read"})
+
+    def test_nothing_new_nothing_reported(self):
+        levels = roles.resolve(self.INDEX, {"living_room": "control"}, {}, {})
+        self.assertEqual(roles.room_granted(self.INDEX, {"living_room": "control"}, {}, {}, levels), {})
+
+    def test_hidden_rooms_and_own_settings_are_not_reported(self):
+        # The admin chose the device's and the entity's levels; the bedroom gives nothing.
+        self.assertEqual(roles.room_granted(self.INDEX, {"living_room": "control", "bedroom": "none"},
+                                            {"dev_plug": "read"}, {"light.lamp": "control"}, {}), {})
+
+    def test_moving_to_a_room_with_more_access_is_reported(self):
+        self.assertEqual(roles.room_granted(self.INDEX, {"living_room": "control"}, {}, {},
+                                            {"light.lamp": "read", "switch.plug": "control", "sensor.plug_power": "control"}),
+                         {"light.lamp": "control"})
+        self.assertEqual(roles.room_granted(self.INDEX, {"living_room": "read"}, {}, {},
+                                            {"light.lamp": "control", "switch.plug": "read", "sensor.plug_power": "read"}), {})

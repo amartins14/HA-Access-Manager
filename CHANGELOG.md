@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.16.0
+
+- **Know when a device gets access on its own.** When a device joins a room (added to Home
+  Assistant or moved there) and a role's **New devices** level for that room is See or Control,
+  Access raises an item in **Settings → System → Repairs**: the device, the room, and which roles
+  can now see or control it. A new entity on a device already there is named too. Repairs are
+  only shown to administrators, so members never read about devices outside their role. Submit
+  the item to dismiss it; it also goes away if the device is removed. Devices with a level you
+  set yourself, and rooms whose New devices level is Hidden, raise nothing.
+
 ## 0.15.5
 
 - **Assist no longer names devices outside a member's role.** Asked about one ("turn on the

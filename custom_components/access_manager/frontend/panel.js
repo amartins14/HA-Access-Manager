@@ -1374,7 +1374,7 @@ class AccessManagerPanel extends HTMLElement {
     const roomRow = area => {
       const inRoom = devicesIn(area.id), loose = looseIn(area.id);
       const newDevices = el('div', {class: 'vrow'},
-        el('div', {class: 'grow'}, el('div', {class: 'vname'}, this.labelled('New devices', `What devices added to ${area.name} later get. Changing it leaves the devices already there as they are.`, 'New devices'))),
+        el('div', {class: 'grow'}, el('div', {class: 'vname'}, this.labelled('New devices', `What devices added to ${area.name} later get. Changing it leaves the devices already there as they are. When one gets See or Control this way, Access tells you in Settings → Repairs.`, 'New devices'))),
         newDevicesButton([area], `New devices in ${area.name}`),
         el('span', {class: 'chev-space'}));
       const items = draft.openRooms.has(area.id) ? [...inRoom.map(d => deviceRow(d)), ...loose.map(e => entityRow(e))] : null;

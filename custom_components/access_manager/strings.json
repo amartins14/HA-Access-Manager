@@ -19,6 +19,17 @@
     "temporary_passwords": {
       "title": "{count} user(s) still use a temporary password",
       "description": "These users still sign in with the password set for them in Access: {names}.\n\nAnyone who has seen that password can sign in as them. Open Access → Users and ask them to choose their own (turn on \"Ask for a new password\"), or set a new one."
+    },
+    "new_device_access": {
+      "title": "{device} now has access from {room}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{device} now has access from {room}",
+            "description": "**{device}** joined **{room}**, where new devices get access. These roles can now use it:\n\n{access}\n\nIf that's not what you want, open Access, pick the role and set the device's level in Rooms. Submit to dismiss this notice."
+          }
+        }
+      }
     }
   }
 }

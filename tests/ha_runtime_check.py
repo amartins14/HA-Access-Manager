@@ -161,6 +161,90 @@ async def check_device_overrides(hass, bridge, entry, living_room_light, bedroom
         await settings.remove(rid)
 
 
+async def check_new_device_notice(hass, bridge, entry):
+    """A device joining a room whose New devices level is See/Control raises an admin-only Repairs
+    item naming it, the room and each role's access; admin-chosen levels and old devices don't."""
+    from homeassistant.helpers import issue_registry as ir
+    from custom_components.access_manager.const import DOMAIN
+    from custom_components.access_manager.grants import RoleCompiler
+    from custom_components.access_manager.notices import ISSUE_PREFIX, TRANSLATION_KEY
+    await ir.async_load(hass)
+    issues = ir.async_get(hass)
+    mine = lambda: {issue_id: issue for (domain, issue_id), issue in issues.issues.items()
+                    if domain == DOMAIN and issue_id.startswith(ISSUE_PREFIX)}
+    areas, devices, entities = ar.async_get(hass), dr.async_get(hass), er.async_get(hass)
+    den = areas.async_create("Den")
+    old = devices.async_get_or_create(config_entry_id=entry.entry_id, identifiers={("demo", "den_tv")})
+    devices.async_update_device(old.id, area_id=den.id)
+    entities.async_get_or_create("media_player", "demo", "den_tv", device_id=old.id, config_entry=entry)
+
+    settings = RoleSettings(hass)
+    await settings.load()
+    compiler = RoleCompiler(hass, bridge, settings)
+    roles_ = {}
+    for name, level in (("Guests", "control"), ("Kids", "read"), ("Nobody", "none")):
+        grants = {"areas": {den.id: level} if level != "none" else {}, "devices": {}, "entities": {}}
+        roles_[name] = await bridge.save_role(None, name, policy=compiler.policy(grants))
+        await settings.set_grants(roles_[name], grants)
+    await compiler.rebuild()
+    assert mine() == {}, "devices already there when the role was saved raise nothing"
+
+    plug = devices.async_get_or_create(config_entry_id=entry.entry_id, identifiers={("demo", "den_plug")}, name="Smart plug")
+    devices.async_update_device(plug.id, area_id=den.id)
+    entities.async_get_or_create("switch", "demo", "den_plug", device_id=plug.id, config_entry=entry)
+    entities.async_get_or_create("sensor", "demo", "den_plug_power", device_id=plug.id, config_entry=entry)
+    await compiler.rebuild()
+    found = mine()
+    assert set(found) == {ISSUE_PREFIX + plug.id}, found
+    issue = found[ISSUE_PREFIX + plug.id]
+    assert issue.is_fixable and issue.translation_key == TRANSLATION_KEY and issue.data == {"key": plug.id}
+    placeholders = issue.translation_placeholders
+    assert placeholders["device"] == "Smart plug" and placeholders["room"] == "Den", placeholders
+    assert placeholders["access"] == "- Guests: control\n- Kids: see", placeholders
+    plug_switch = entities.async_get_entity_id("switch", "demo", "den_plug")
+    assert bridge._groups[roles_["Guests"]].policy["entities"]["entity_ids"][plug_switch] is True
+
+    # Already reported: the next rebuild doesn't raise it again once dismissed.
+    ir.async_delete_issue(hass, DOMAIN, ISSUE_PREFIX + plug.id)
+    await compiler.rebuild()
+    assert mine() == {}, "a rebuild with nothing new raises nothing"
+
+    # A new entity on an existing device names the entity.
+    entities.async_get_or_create("sensor", "demo", "den_plug_energy", device_id=plug.id, config_entry=entry,
+                                 original_name="Energy")
+    await compiler.rebuild()
+    assert mine()[ISSUE_PREFIX + plug.id].translation_placeholders["access"].endswith("New on this device: Energy."), mine()
+    ir.async_delete_issue(hass, DOMAIN, ISSUE_PREFIX + plug.id)
+
+    # A device the admin set a level for, and one in a room no role covers, raise nothing.
+    lamp = devices.async_get_or_create(config_entry_id=entry.entry_id, identifiers={("demo", "den_lamp")})
+    grants = settings.grants(roles_["Guests"])
+    await settings.set_grants(roles_["Guests"], {**grants, "devices": {lamp.id: "none"}})
+    await settings.set_grants(roles_["Kids"], {**settings.grants(roles_["Kids"]), "devices": {lamp.id: "none"}})
+    devices.async_update_device(lamp.id, area_id=den.id)
+    entities.async_get_or_create("light", "demo", "den_lamp", device_id=lamp.id, config_entry=entry)
+    await compiler.rebuild()
+    assert mine() == {}, "devices with their own level raise nothing"
+
+    # Moving a device into the room counts as joining it; the item goes when the device does.
+    attic = areas.async_create("Attic")
+    fan = devices.async_get_or_create(config_entry_id=entry.entry_id, identifiers={("demo", "fan")}, name="Fan")
+    devices.async_update_device(fan.id, area_id=attic.id)
+    entities.async_get_or_create("fan", "demo", "fan", device_id=fan.id, config_entry=entry)
+    await compiler.rebuild()
+    assert mine() == {}
+    devices.async_update_device(fan.id, area_id=den.id)
+    await compiler.rebuild()
+    assert mine()[ISSUE_PREFIX + fan.id].translation_placeholders["access"] == "- Guests: control\n- Kids: see"
+    devices.async_remove_device(fan.id)
+    await compiler.rebuild()
+    assert mine() == {}, "a removed device's item is dropped"
+
+    for role_id in roles_.values():
+        await bridge.delete_role(role_id)
+        await settings.remove(role_id)
+
+
 async def check_role_local(hass, bridge, admin):
     """A role requiring "Local network only" keeps members local; leaving gives their own value back."""
     from custom_components.access_manager.users import UserManager
@@ -1032,6 +1116,7 @@ async def main():
             assert guest.permissions.check_entity(bedroom, "read")
             await check_users(hass, bridge, admin)
             await check_device_overrides(hass, bridge, entry, living_room, bedroom)
+            await check_new_device_notice(hass, bridge, entry)
             await check_compat(hass)
             await check_role_local(hass, bridge, admin)
             await check_default_role(hass, bridge, admin)
@@ -1043,7 +1128,7 @@ async def main():
             assert (await rest("/api/logbook", guest)).status == 200, "REST route not restored"
             assert (await rest("/api/events", guest)).status == 200, "events route restored"
             print("HA runtime: auth store, registries, registry-list filtering, pages, Activity, notifications, "
-                  "REST, live edits, admin guard, reload, users (CRUD, access windows, temporary passwords), version warning, device and entity exceptions, role local-only, default role, password migration, action limits, preview, extend, sign-in codes passed")
+                  "REST, live edits, admin guard, reload, users (CRUD, access windows, temporary passwords), version warning, device and entity exceptions, new-device notices, role local-only, default role, password migration, action limits, preview, extend, sign-in codes passed")
         finally:
             await hass.async_stop(force=True)
 
