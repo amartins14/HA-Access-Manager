@@ -84,6 +84,14 @@ class HistoryTests(unittest.TestCase):
             "Password reset", "Role: Guest → Kids", "Can’t sign in", {"text": "Until", "time": "2026-12-01T10:00:00+00:00"}])
         self.assertEqual(history.describe_user_change(self.USER, dict(self.USER), names), [])
 
+    def test_person_changes(self):
+        names = {"guest": "Guest"}.get
+        kiosk = {**self.USER, "belongs_to": "shared:k1", "belongs_name": "Home"}
+        other = {**self.USER, "belongs_to": "person:p1", "belongs_name": "Ana"}
+        self.assertEqual(history.describe_user_change(self.USER, kiosk, names), ["Person: their own → Home (shared)"])
+        self.assertEqual(history.describe_user_change(kiosk, other, names), ["Person: Home (shared) → Ana"])
+        self.assertEqual(history.describe_user_change(other, {**other, "belongs_to": None}, names), ["Person: Ana → their own"])
+
     def test_role_changes(self):
         settings = {"pages": None, "assist": True, "default_duration": None, "local_only": False, "limits": {}}
         before = {"name": "Guest", "grants": {"areas": {}}, "settings": settings}

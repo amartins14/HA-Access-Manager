@@ -775,6 +775,94 @@ async def check_users(hass, bridge, admin):
     await bridge.delete_role(role)
 
 
+async def check_people(hass, bridge, admin):
+    """Several users as one person, on HA's real person integration: a second login of someone
+    and shared logins (kiosks) lose their own HA person, so presence cards list everyone once."""
+    from homeassistant import loader
+    from homeassistant.setup import async_setup_component
+    from custom_components.access_manager import people
+    from custom_components.access_manager.users import UserManager
+    if "integrations" not in hass.data:
+        loader.async_setup(hass)
+    assert await async_setup_component(hass, "person", {})
+    await hass.async_block_till_done()
+    collection = people.person_collection(hass)
+    assert collection is not None, "HA's person storage moved"
+    manager = UserManager(hass, bridge)
+    await manager.load()
+    role = await bridge.save_role(None, "Kiosks", {"living_room": "read"}, {})
+
+    main_id = await manager.save(admin, None, name="Main", username="main", password="pw-main-123", role_id=role)
+    tablet_id = await manager.save(admin, None, name="Tablet", username="tablet", password="pw-tablet-1", role_id=role)
+    hall_id = await manager.save(admin, None, name="Hall", username="hall", password="pw-hall-12", role_id=role)
+    for name, user_id in (("Main", main_id), ("Tablet", tablet_id), ("Hall", hall_id)):
+        await collection.async_create_item({"name": name, "user_id": user_id})  # As the panel's New user does.
+    await hass.async_block_till_done()
+    main_person = next(p for p in people.persons(hass) if p["user_id"] == main_id)
+    assert {p["name"] for p in people.persons(hass)} >= {"Main", "Tablet", "Hall"}
+
+    # A second login of Main: Tablet's own person goes; the row names Main.
+    await manager.save(admin, tablet_id, name="Tablet", role_id=role, belongs_to=f"person:{main_person['id']}")
+    await hass.async_block_till_done()
+    names = {p["name"] for p in people.persons(hass)}
+    assert "Tablet" not in names and "Main" in names, names
+    rows = {u["id"]: u for u in await manager.users(admin.id)}
+    assert rows[tablet_id]["belongs_to"] == f"person:{main_person['id']}" and rows[tablet_id]["belongs_name"] == "Main"
+    assert rows[tablet_id]["person_id"] is None and rows[main_id]["belongs_to"] is None
+    # Main can't be moved away while another login belongs to them.
+    with expect_error("move them first"):
+        await manager.save(admin, main_id, name="Main", role_id=role, belongs_to="shared:new", shared_name="Home")
+    # Leaving belongs_to out keeps it.
+    await manager.save(admin, tablet_id, name="Tablet 2", role_id=role)
+    assert manager._belongs[tablet_id] == f"person:{main_person['id']}"
+
+    # A shared person: created by name, reused by the same name, never an HA person.
+    with expect_error("1 to 60"):
+        await manager.save(admin, hall_id, name="Hall", role_id=role, belongs_to="shared:new", shared_name="  ")
+    assert "Hall" in {p["name"] for p in people.persons(hass)}, "nothing changes when the name is refused"
+    await manager.save(admin, hall_id, name="Hall", role_id=role, belongs_to="shared:new", shared_name=" Home ")
+    door_id = await manager.save(admin, None, name="Door", username="door", password="pw-door-12", role_id=role,
+                                 belongs_to="shared:new", shared_name="home")
+    await hass.async_block_till_done()
+    catalog = manager.people_catalog()
+    assert [item["name"] for item in catalog["shared"]] == ["Home"], catalog["shared"]
+    shared_id = catalog["shared"][0]["id"]
+    rows = {u["id"]: u for u in await manager.users(admin.id)}
+    assert rows[hall_id]["belongs_to"] == rows[door_id]["belongs_to"] == shared_id
+    assert rows[hall_id]["belongs_name"] == "Home"
+    names = {p["name"] for p in people.persons(hass)}
+    assert "Hall" not in names and "Home" not in names, names
+    with expect_error("no longer exists"):
+        await manager.save(admin, door_id, name="Door", role_id=role, belongs_to="shared:gone")
+    with expect_error("no longer exists"):
+        await manager.save(admin, door_id, name="Door", role_id=role, belongs_to="person:gone")
+
+    # Renamed for every login; kept across a reload.
+    await manager.rename_shared(shared_id, "Household")
+    again = UserManager(hass, bridge)
+    await again.load()
+    rows = {u["id"]: u for u in await again.users(admin.id)}
+    assert rows[door_id]["belongs_name"] == rows[hall_id]["belongs_name"] == "Household"
+    assert rows[tablet_id]["belongs_name"] == "Main"
+    again.stop()
+
+    # Back to their own person; the last login leaving a shared person removes it.
+    await manager.save(admin, hall_id, name="Hall", role_id=role, belongs_to=None)
+    await manager.delete(admin, door_id)
+    await hass.async_block_till_done()
+    assert manager.people_catalog()["shared"] == [] and door_id not in manager._belongs
+    assert hall_id not in manager._belongs
+    # A link to a person deleted since counts as their own.
+    await collection.async_delete_item(main_person["id"])
+    await hass.async_block_till_done()
+    rows = {u["id"]: u for u in await manager.users(admin.id)}
+    assert rows[tablet_id]["belongs_to"] is None
+    for user_id in (main_id, tablet_id, hall_id):
+        await manager.delete(admin, user_id)
+    manager.stop()
+    await bridge.delete_role(role)
+
+
 async def check_integration_gate(hass, bridge, admin, settings):
     """Other (custom) integrations, such as Easy Sidebar Pro: their commands and REST endpoints are
     refused for members until their role turns them on. Runs through HA's real websocket
@@ -1258,6 +1346,7 @@ async def main():
             assert role_id not in {r["id"] for r in bridge.roles()}
             assert guest.permissions.check_entity(bedroom, "read")
             await check_users(hass, bridge, admin)
+            await check_people(hass, bridge, admin)
             await check_device_overrides(hass, bridge, entry, living_room, bedroom)
             await check_new_device_notice(hass, bridge, entry)
             await check_compat(hass)
@@ -1272,7 +1361,7 @@ async def main():
             assert (await rest("/api/logbook", guest)).status == 200, "REST route not restored"
             assert (await rest("/api/events", guest)).status == 200, "events route restored"
             print("HA runtime: auth store, registries, registry-list filtering, pages, Activity, notifications, "
-                  "REST, live edits, admin guard, reload, users (CRUD, access windows, temporary passwords), version warning, device and entity exceptions, new-device notices, role local-only, default role, password migration, action limits, preview, extend, sign-in codes, other integrations passed")
+                  "REST, live edits, admin guard, reload, users (CRUD, access windows, temporary passwords), several users as one person, version warning, device and entity exceptions, new-device notices, role local-only, default role, password migration, action limits, preview, extend, sign-in codes, other integrations passed")
         finally:
             await hass.async_stop(force=True)
 

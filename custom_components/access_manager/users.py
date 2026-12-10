@@ -20,6 +20,9 @@ A role can require "Local network only" (HA keeps that per user, not per group).
 keeps every member local-only: when they get the role, when the role is saved, at start-up, and
 if it's turned off in HA's own user settings. Each member's own value from before is remembered
 and put back when they leave the role.
+
+A user can belong to another person (a second login of theirs) or to a shared person (kiosks):
+see people.py. Stored here too, as "belongs" and "shared".
 """
 import logging
 from datetime import timedelta
@@ -35,18 +38,16 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import access_window as window
+from . import people
 from .const import DOMAIN
 from .roles import FULL_ACCESS, SYSTEM_PREFIX
 
 _LOGGER = logging.getLogger(__name__)
 TEMPORARY_ISSUE = "temporary_passwords"
+KEEP = object()  # save(): leave who the user belongs to as it is.
 
 
-def _clean_name(name):
-    name = " ".join(str(name or "").split())
-    if not 1 <= len(name) <= 60:
-        raise ValueError("Name must be 1 to 60 characters.")
-    return name
+_clean_name = people.clean_name
 
 
 MIN_PASSWORD = 8
@@ -79,6 +80,8 @@ class UserManager:
         self._windows = {}  # user_id -> {"enabled": bool, "starts_at": iso, "ends_at": iso}
         self._old_password_store = Store(hass, 1, "access_manager.passwords", private=True)  # Deleted at start-up since 0.10.
         self._temporary = {}  # user_id -> {"fingerprint": HA's stored hash, "require": bool}
+        self._belongs = {}  # user_id -> "person:<HA person id>" or "shared:<key>" (see people.py)
+        self._shared = {}  # key -> {"name": str}: shared people, such as the household's kiosks
         self._timer = None
         self._listeners = []
         self.history = None  # HistoryLog, set by the integration: records changes Access makes on its own.
@@ -95,6 +98,11 @@ class UserManager:
                               if isinstance(value, bool)}
         self._temporary = {user_id: value for user_id, value in (data.get("temporary") or {}).items()
                            if isinstance(value, dict) and isinstance(value.get("fingerprint"), str)}
+        self._shared = {key: {"name": value["name"]} for key, value in (data.get("shared") or {}).items()
+                        if isinstance(value, dict) and isinstance(value.get("name"), str)}
+        self._belongs = {user_id: value for user_id, value in (data.get("belongs") or {}).items()
+                         if isinstance(value, str) and (value.startswith(people.PERSON)
+                                                        or value.removeprefix(people.SHARED) in self._shared)}
         await self._migrate_kept_passwords()
         self._creating = False  # True while Access itself creates a user (its role is chosen already).
         self._listeners = [
@@ -109,7 +117,8 @@ class UserManager:
 
     async def _save(self):
         await self._store.async_save({"users": self._windows, "local_before": self._local_before,
-                                      "temporary": self._temporary})
+                                      "temporary": self._temporary, "belongs": self._belongs,
+                                      "shared": self._shared})
 
     @callback
     def stop(self):
@@ -128,14 +137,38 @@ class UserManager:
         start, end = window.clean_window(entry.get("starts_at"), entry.get("ends_at"))
         return entry, start, end
 
+    def _belonging(self, user_id, by_id):
+        """(value, name) of who a user belongs to; (None, None) for their own person. A link to a
+        person deleted since counts as their own."""
+        value = self._belongs.get(user_id)
+        if not value:
+            return None, None
+        if value.startswith(people.SHARED):
+            shared = self._shared.get(value.removeprefix(people.SHARED))
+            return (value, shared["name"]) if shared else (None, None)
+        person = by_id.get(value.removeprefix(people.PERSON))
+        return (value, person["name"]) if person and person["user_id"] != user_id else (None, None)
+
+    def people_catalog(self):
+        """For the panel: HA's people and Access's shared people, with who belongs to them."""
+        return {"persons": [{key: person[key] for key in ("id", "name", "user_id", "picture")}
+                            for person in people.persons(self.hass)],
+                "shared": sorted(({"id": people.SHARED + key, "name": value["name"]}
+                                  for key, value in self._shared.items()), key=lambda item: item["name"].lower())}
+
     async def users(self, caller_id):
         now = dt_util.utcnow()
         # The person linked to each user holds their picture (as in Settings → People).
-        people = {state.attributes["user_id"]: state for state in self.hass.states.async_all("person")
-                  if state.attributes.get("user_id")}
+        everyone = people.persons(self.hass)
+        own = {person["user_id"]: person for person in everyone if person["user_id"]}
+        by_id = {person["id"]: person for person in everyone}
         result = []
         for user in await self.bridge.users():
-            person = people.get(user["id"])
+            person = own.get(user["id"])
+            belongs_to, belongs_name = self._belonging(user["id"], by_id)
+            # Another login of someone: their person's picture.
+            picture = by_id[belongs_to.removeprefix(people.PERSON)]["picture"] if belongs_to and \
+                belongs_to.startswith(people.PERSON) else person and person["picture"]
             entry, start, end = self._window(user["id"])
             enabled = entry["enabled"] if entry else user["active"]
             result.append({**user, "self": user["id"] == caller_id, "enabled": enabled,
@@ -143,11 +176,88 @@ class UserManager:
                            "starts_at": window.iso(start), "ends_at": window.iso(end),
                            "status": window.status(enabled, start, end, now),
                            "local_by_role": not user["admin"] and self.role_requires_local(user["role"]),
-                           "person_id": person and person.attributes.get("id"),
+                           "person_id": person and person["id"],
                            # Phones and trackers on the person: deleting it would remove their presence too.
-                           "person_trackers": len(person.attributes.get("device_trackers") or []) if person else 0,
-                           "picture": person and person.attributes.get("entity_picture")})
+                           "person_trackers": person["trackers"] if person else 0,
+                           "belongs_to": belongs_to, "belongs_name": belongs_name,
+                           "picture": picture})
         return result
+
+    # Who a user belongs to ---------------------------------------------------------------------
+    def _check_belongs(self, user_id, value, shared_name):
+        """Validate before anything changes. Returns what to store: None (their own person),
+        "person:<id>", "shared:<key>" or ("new", name) for a shared person to create."""
+        if value is None:
+            return None
+        everyone = {person["id"]: person for person in people.persons(self.hass)}
+        if value == people.NEW_SHARED:
+            name = _clean_name(shared_name)
+            same = next((key for key, shared in self._shared.items() if shared["name"].lower() == name.lower()), None)
+            target = people.SHARED + same if same else ("new", name)
+        elif value.startswith(people.SHARED):
+            if value.removeprefix(people.SHARED) not in self._shared:
+                raise ValueError("That shared person no longer exists.")
+            target = value
+        elif value.startswith(people.PERSON):
+            person = everyone.get(value.removeprefix(people.PERSON))
+            if person is None:
+                raise ValueError("That person no longer exists.")
+            if user_id and person["user_id"] == user_id:
+                return None  # Their own person.
+            if person["user_id"] and self._belongs.get(person["user_id"]):
+                raise ValueError(f"{person['name']}'s own login belongs to someone else; pick that person instead.")
+            target = value
+        else:
+            raise ValueError("Unknown person.")
+        if user_id:
+            mine = next((person for person in everyone.values() if person["user_id"] == user_id), None)
+            if mine and any(other != user_id and link == people.PERSON + mine["id"]
+                            for other, link in self._belongs.items()):
+                raise ValueError(f"Other logins belong to {mine['name']}; move them first.")
+            if mine and not self._storage_person(mine["id"]):
+                raise ValueError(f"{mine['name']} is a person set up in YAML; remove it there first.")
+        return target
+
+    def _storage_person(self, person_id):
+        collection = people.person_collection(self.hass)
+        if collection is None:
+            return None
+        return next((item for item in collection.async_items() if item.get("id") == person_id), None)
+
+    async def _apply_belongs(self, user_id, target):
+        if isinstance(target, tuple):
+            key = people.new_key(self._shared)
+            self._shared[key] = {"name": target[1]}
+            target = people.SHARED + key
+        if target is None:
+            self._belongs.pop(user_id, None)
+        else:
+            self._belongs[user_id] = target
+            # Their own HA person goes, so presence cards list them once (or, shared, not at all).
+            for person in people.persons(self.hass):
+                if person["user_id"] == user_id and self._storage_person(person["id"]):
+                    _LOGGER.info("Access Manager removed person %s: the user now belongs to another", person["name"])
+                    await people.person_collection(self.hass).async_delete_item(person["id"])
+        self._prune_shared()
+        await self._save()
+
+    def _prune_shared(self):
+        """Shared people nobody belongs to any more go."""
+        used = {link.removeprefix(people.SHARED) for link in self._belongs.values() if link.startswith(people.SHARED)}
+        for key in [key for key in self._shared if key not in used]:
+            self._shared.pop(key)
+
+    async def rename_shared(self, shared_id, name):
+        key = str(shared_id or "").removeprefix(people.SHARED)
+        if key not in self._shared:
+            raise ValueError("That shared person no longer exists.")
+        name = _clean_name(name)
+        if any(other != key and shared["name"].lower() == name.lower() for other, shared in self._shared.items()):
+            raise ValueError(f"There is already a shared person called {name}.")
+        old = self._shared[key]["name"]
+        self._shared[key] = {"name": name}
+        await self._save()
+        return old, name
 
     # Changes -------------------------------------------------------------------------------
     async def _get(self, user_id):
@@ -180,9 +290,12 @@ class UserManager:
 
     async def save(self, caller, user_id, *, name, username=None, password=None, admin=False,
                    local_only=False, enabled=True, role_id=FULL_ACCESS, starts_at=None, ends_at=None,
-                   require_change=False):
-        """Create (no user_id) or update a user. Validates everything before changing anything."""
+                   require_change=False, belongs_to=KEEP, shared_name=None):
+        """Create (no user_id) or update a user. Validates everything before changing anything.
+        `belongs_to`: None for their own person, "person:<id>", "shared:<key>" or "shared:new"
+        (with `shared_name`); left out, it stays as it is."""
         name = _clean_name(name)
+        belongs = KEEP if belongs_to is KEEP else self._check_belongs(user_id, belongs_to, shared_name)
         start, end = window.clean_window(starts_at, ends_at)
         provider = self._provider() if (username or password or not user_id) else None
         if username or not user_id:
@@ -215,6 +328,8 @@ class UserManager:
             await self.enforce_local(user)
             await self._mark_temporary(user.id, username, require_change)
             await self._set_access(user, enabled, start, end)
+            if belongs is not KEEP:
+                await self._apply_belongs(user.id, belongs)
             return user.id
 
         user = await self._get(user_id)
@@ -260,6 +375,8 @@ class UserManager:
             await self._mark_temporary(user.id, credential.data["username"], require_change and user.id != caller.id)
         if not locked:
             await self._set_access(user, enabled, start, end)
+        if belongs is not KEEP:
+            await self._apply_belongs(user.id, belongs)
         _LOGGER.info("Access Manager updated user %s", name)
         return user.id
 
@@ -548,7 +665,10 @@ class UserManager:
     def _user_removed(self, event):
         user_id = event.data.get("user_id")
         self._local_before.pop(user_id, None)
-        if self._windows.pop(user_id, None) is not None:
+        belonged = self._belongs.pop(user_id, None) is not None
+        if belonged:
+            self._prune_shared()
+        if self._windows.pop(user_id, None) is not None or belonged:
             self.hass.async_create_task(self._save())
         if user_id in self._temporary:
             self.hass.async_create_task(self._forget_temporary(user_id))

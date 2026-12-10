@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.18.0
+
+- **Several logins, one person.** Home Assistant links a person to only one user, so someone with
+  a second login (a wall tablet signed in as its own user) showed up twice in presence cards.
+  In a user's Account tab, **Belongs to** now makes a login another account of an existing
+  person, or one of the household's shared logins under a **shared person** you name (kiosks,
+  say). Saving removes the login's own person from Settings → People, after asking, so presence
+  cards list everyone once; a shared person is never an HA person, so it isn't listed at all.
+  The Users list shows *Another login of …* under the name, and each shared person's logins in
+  a section of their own, where its name can be changed for all of them. Nothing about what
+  they can see or do changes: that still comes from their role.
+
 ## 0.17.1
 
 - **Show only, for other integrations.** In 0.17.0 an integration was either off or fully on for

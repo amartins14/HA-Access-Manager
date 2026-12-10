@@ -757,3 +757,71 @@ for (const tab of ['rooms', 'pages', 'features', 'preview', 'settings']) {
 panel.editing = null; panel.tab = 'roles'; panel.render();
 assert.deepEqual(noTitles(), [], 'no plain browser tooltips on Roles');
 console.log('Panel: "?" help, no browser tooltips or native controls, two-column layouts');
+
+// Several logins as one person: another login of someone, and shared logins (kiosks) grouped
+// under a shared person. Neither keeps a person of its own.
+{
+  panel.editing = null; panel.editingUser = null; panel.tab = 'users';
+  panel.data.hidden_users = [];
+  panel.data.persons = [{id: 'p_main', name: 'Main', user_id: 'm', picture: '/main.jpg'},
+                        {id: 'p_tab', name: 'Tablet', user_id: 't', picture: null}];
+  panel.data.shared = [{id: 'shared:k1', name: 'Home'}];
+  const base = {admin: false, owner: false, self: false, role: 'guest-access', enabled: true, active: true,
+                status: 'active', local_only: false, temporary_password: false};
+  panel.data.users = [
+    {...base, id: 'm', name: 'Main', username: 'main', person_id: 'p_main', picture: '/main.jpg', belongs_to: null},
+    {...base, id: 't', name: 'Tablet', username: 'tablet', person_id: 'p_tab', person_trackers: 0, picture: null, belongs_to: null},
+    {...base, id: 'x', name: 'Second', username: 'second', person_id: null, picture: '/main.jpg',
+     belongs_to: 'person:p_main', belongs_name: 'Main'},
+    {...base, id: 'k', name: 'Hall kiosk', username: 'hall', person_id: null, picture: null,
+     belongs_to: 'shared:k1', belongs_name: 'Home'},
+  ];
+  panel.render();
+  const shown = texts(panel.shadowRoot);
+  assert.ok(shown.includes('Home') && shown.includes('1 shared login'), 'shared person has its own section');
+  assert.ok(shown.some(t => t.includes('Another login of Main')), 'another login names its person');
+  const sections = tags(panel.shadowRoot).filter(n => texts(n).includes('People') && texts(n).includes('Main'));
+  assert.ok(sections.length && !texts(sections.at(-1)).includes('Hall kiosk'), 'shared logins are not listed as people');
+
+  // Moving Tablet to the shared person: the choice lists other people, never Tablet's own.
+  panel.editUser(panel.data.users[1]);
+  const values = panel.personOptions(panel.editingUser).map(option => option.value);
+  assert.deepEqual(values, ['', 'person:p_main', 'shared:k1', 'shared:new']);
+  panel.editingUser.belongs = 'shared:k1'; panel.editingUser.sharedName = 'Home';
+  panel.render();
+  assert.ok(texts(panel.shadowRoot).some(t => t.includes('removes Tablet’s own person')), 'the editor says their person goes');
+  assert.ok(!texts(panel.shadowRoot).includes('Picture upload available inside Home Assistant'), 'no picture of their own');
+  assert.ok(panel.riskyChanges(panel.editingUser).some(t => t.includes('removed from Settings → People')), 'confirmed before saving');
+  const payloads = [];
+  const data = panel.data;
+  panel._hass = {callWS: async msg => { payloads.push(msg); return msg.type === 'access_manager/state' ? data : {user_id: msg.user_id}; }};
+  const saving = panel.saveUser(panel.editingUser);
+  answer(true);
+  await saving;
+  assert.deepEqual(payloads.map(msg => msg.type), ['access_manager/save_user', 'access_manager/state'], 'no person created');
+  assert.equal(payloads[0].belongs_to, 'shared:k1');
+
+  // A new shared person needs a name; renaming one goes with the save.
+  panel.editUser(panel.data.users[1]);
+  panel.editingUser.belongs = 'shared:new'; panel.editingUser.sharedName = ' ';
+  assert.equal(panel.canSaveUser(), false, 'a new shared person needs a name');
+  panel.editingUser.sharedName = 'Kiosks';
+  assert.equal(panel.canSaveUser(), true);
+  panel.editUser(panel.data.users[3]);
+  assert.equal(panel.editingUser.sharedName, 'Home');
+  panel.editingUser.sharedName = 'House';
+  payloads.length = 0;
+  await panel.saveUser(panel.editingUser);
+  assert.deepEqual(payloads.slice(0, 2).map(msg => [msg.type, msg.name]), [['access_manager/rename_shared', 'House'], ['access_manager/save_user', 'Hall kiosk']]);
+
+  // Back to their own person: a person is created again, without the other person's picture.
+  panel.editUser(panel.data.users[2]);
+  assert.equal(panel.editingUser.picture, null, 'another login doesn’t take its person’s picture as its own');
+  panel.editingUser.belongs = '';
+  payloads.length = 0;
+  await panel.saveUser(panel.editingUser);
+  assert.deepEqual(payloads.slice(0, 2).map(msg => msg.type), ['access_manager/save_user', 'person/create']);
+  assert.equal(payloads[0].belongs_to, null);
+  panel.editingUser = null;
+  console.log('Panel: several logins as one person, shared people');
+}

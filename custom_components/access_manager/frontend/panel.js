@@ -774,7 +774,10 @@ class AccessManagerPanel extends HTMLElement {
 
   renderUsers() {
     const hiddenIds = new Set(this.data.hidden_users || []);
-    const people = this.data.users.filter(user => !user.admin && !hiddenIds.has(user.id));
+    const shared = this.data.shared || [];
+    const sharedIds = new Set(shared.map(item => item.id));
+    const inShared = user => sharedIds.has(user.belongs_to);
+    const people = this.data.users.filter(user => !user.admin && !hiddenIds.has(user.id) && !inShared(user));
     const hidden = this.data.users.filter(user => !user.admin && hiddenIds.has(user.id));
     const admins = this.data.users.filter(user => user.admin);
     const avatar = user => this.avatar(user);
@@ -783,7 +786,7 @@ class AccessManagerPanel extends HTMLElement {
     const personRow = user => {
       const isHidden = hiddenIds.has(user.id);
       // The row only names the role; it's changed in the user's editor (Access tab), where saving asks first.
-      const sub = user.role === 'mixed' ? 'In several groups' : '';
+      const sub = [user.role === 'mixed' ? 'In several groups' : '', inShared(user) && !isHidden ? '' : this.belongsLine(user)].filter(Boolean).join(' · ');
       const label = isHidden ? `Show ${user.name} in People` : `Move ${user.name} to Hidden users`;
       const stop = event => event.stopPropagation();  // The hide button inside a row doesn't open the user.
       return el('div', {class: 'row person clickable', tabindex: '0', role: 'button', 'aria-label': `Edit ${user.name}`,
@@ -808,7 +811,14 @@ class AccessManagerPanel extends HTMLElement {
       el('div', {class: 'cols'}, el('div', {class: 'colw'},
       this.section({title: 'People'},
         people.length ? people.map(personRow) : el('div', {class: 'empty'},
-          hidden.length ? 'Everyone is in Hidden users.' : 'No non-admin users yet. Add one with New user.')),
+          hidden.length ? 'Everyone is in Hidden users.' : shared.length ? 'Everyone else is a shared login.' : 'No non-admin users yet. Add one with New user.')),
+      // Each shared person (kiosks, wall tablets) with its logins; administrators stay under Administrators.
+      shared.map(item => {
+        const members = this.data.users.filter(user => user.belongs_to === item.id && !user.admin && !hiddenIds.has(user.id));
+        return members.length ? this.section({title: item.name, sub: plural(members.length, 'shared login', 'shared logins'),
+          help: 'A shared person: logins the whole household uses, such as kiosks and wall tablets. They count as one, with no person of their own in Settings → People, so presence cards don’t list them.'},
+          members.map(personRow)) : null;
+      }),
       hidden.length ? this.section({},
         el('div', {class: 'row clickable', role: 'button', tabindex: '0', 'aria-expanded': String(!!open), onclick: toggle,
           onkeydown: e => e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle())},
@@ -820,8 +830,26 @@ class AccessManagerPanel extends HTMLElement {
         admins.map(user => el('div', {class: 'row clickable nowrap', tabindex: '0', role: 'button', 'aria-label': `Edit ${user.name}`,
           onclick: () => this.editUser(user), onkeydown: e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), this.editUser(user))},
           avatar(user),
-          el('div', {class: 'grow'}, el('div', {class: 'title'}, user.self ? `${user.name} (you)` : user.name), this.userChips(user)),
+          el('div', {class: 'grow'}, el('div', {class: 'title'}, user.self ? `${user.name} (you)` : user.name),
+            this.belongsLine(user) ? el('div', {class: 'sub'}, this.belongsLine(user)) : null, this.userChips(user)),
           el('span', {class: 'badge'}, user.owner ? 'Owner' : 'Administrator'), svg(ICONS.chevron, 'chev')))) : null)),
+    ];
+  }
+
+  // Under a name: whose other login this is. Shared logins are listed under their shared person instead.
+  belongsLine(user) {
+    return user.belongs_to?.startsWith('person:') ? `Another login of ${user.belongs_name}`
+      : user.belongs_to?.startsWith('shared:') ? `Shared: ${user.belongs_name}` : '';
+  }
+
+  // The Person choices for a user: their own, another HA person, a shared person, or a new shared one.
+  personOptions(draft) {
+    const persons = (this.data.persons || []).filter(person => !draft.id || person.user_id !== draft.id);
+    return [
+      {value: '', label: 'Their own person', sub: 'Listed on its own in Settings → People and presence cards'},
+      ...persons.map(person => ({value: `person:${person.id}`, label: person.name, sub: `Another login of ${person.name}`})),
+      ...(this.data.shared || []).map(item => ({value: item.id, label: item.name, sub: 'Shared person'})),
+      {value: 'shared:new', label: 'New shared person…', sub: 'For logins the household shares, such as kiosks'},
     ];
   }
 
@@ -861,11 +889,12 @@ class AccessManagerPanel extends HTMLElement {
          self: user.self, local_only: user.local_only, enabled: user.enabled, mixed: user.role === 'mixed',
          role: user.admin || user.role === 'mixed' ? full : user.role,
          starts: toLocalInput(user.starts_at), ends: toLocalInput(user.ends_at), temporary: !!user.temporary_password,
-         person_id: user.person_id, person_trackers: user.person_trackers || 0, picture: user.picture || null,
-         original: user, tab: 'account'}
+         person_id: user.person_id, person_trackers: user.person_trackers || 0,
+         picture: user.belongs_to ? null : user.picture || null,  // Another login shows its person's picture: not theirs to change.
+         belongs: user.belongs_to || '', sharedName: this.sharedName(user.belongs_to), original: user, tab: 'account'}
       : {id: null, name: '', username: '', hadLogin: false, password: randomPassword(), changePassword: true, require: true,
          admin: false, owner: false, self: false, local_only: false, enabled: true, mixed: false, role: this.defaultRole(),
-         starts: '', ends: '', person_id: null, picture: null, original: null, tab: 'account'};
+         starts: '', ends: '', person_id: null, picture: null, belongs: '', sharedName: '', original: null, tab: 'account'};
     const draft = this.editingUser;
     const startHours = !user && this.data.roles.find(role => role.id === draft.role)?.default_duration;
     if (startHours) this.applyDuration(draft, startHours);
@@ -877,7 +906,8 @@ class AccessManagerPanel extends HTMLElement {
 
   userParts(draft) {
     return {
-      account: JSON.stringify([draft.name.trim(), draft.username.trim(), draft.changePassword ? [draft.password, draft.require] : null, draft.picture]),
+      account: JSON.stringify([draft.name.trim(), draft.username.trim(), draft.changePassword ? [draft.password, draft.require] : null, draft.picture,
+        draft.belongs, draft.belongs.startsWith('shared:') ? draft.sharedName.trim() : '']),
       access: JSON.stringify([draft.admin, draft.local_only, draft.enabled, draft.role, draft.starts, draft.ends]),
     };
   }
@@ -893,7 +923,12 @@ class AccessManagerPanel extends HTMLElement {
   canSaveUser() {
     const draft = this.editingUser;
     return !!draft && !this.busy && !!draft.name.trim() && (!!draft.id || !!draft.username.trim()) &&
-      (!draft.changePassword || draft.password.length >= 8) && (this.userDirty() || !draft.id);
+      (!draft.changePassword || draft.password.length >= 8) && (this.userDirty() || !draft.id) &&
+      (!draft.belongs.startsWith('shared:') || !!draft.sharedName.trim());
+  }
+
+  sharedName(id) {
+    return (this.data.shared || []).find(item => item.id === id)?.name || '';
   }
 
   applyDuration(draft, hours) {
@@ -982,10 +1017,26 @@ class AccessManagerPanel extends HTMLElement {
           button(text, {appearance: 'plain', size: 'small', onClick: () => { this.applyDuration(draft, hours); refresh(); }}))),
         el('div', {class: 'row'}, el('div', {class: 'sub'}, status)))))];
 
+    const own = !draft.belongs;
+    const shared = draft.belongs.startsWith('shared:');
+    const personSection = this.section({title: 'Person', help: 'Several logins can be one person, such as your own and a kiosk you sign in to. A login that belongs to another person, or to a shared person, has no person of its own in Settings → People, so presence cards list everyone once. What they can see and do still comes from their role.'},
+      el('div', {class: 'fields'}, el('div', {},
+        el('div', {class: 'fieldlabel'}, 'Belongs to'),
+        this.dropdown(draft.belongs, this.personOptions(draft), value => {
+          draft.belongs = value;
+          draft.sharedName = value === 'shared:new' ? '' : this.sharedName(value);
+          refresh();
+        }, {label: 'Belongs to'})),
+        shared ? field(draft.belongs === 'shared:new' ? 'Shared person’s name' : 'Shared person’s name (renames it for every login)',
+          'sharedName', {maxlength: 60, autocomplete: 'off', placeholder: 'For example: Home'}) : null),
+      !own && draft.person_id ? el('div', {class: 'row'}, el('div', {class: 'sub warn'},
+        `Saving removes ${draft.name.trim() || 'this login'}’s own person from Settings → People${draft.person_trackers
+          ? `, and its ${plural(draft.person_trackers, 'phone or tracker', 'phones or trackers')} stop counting for presence` : ''}.`)) : null);
+
     return [
       this.section({title: 'Login'},
         // HA's own picture upload, as in Settings → People: HA stores the picture and crops it round.
-        el('div', {class: 'picture'},
+        !own ? null : el('div', {class: 'picture'},
           pictureUpload({value: draft.picture, label: 'Picture', hass: this._hass, onChange: url => { draft.picture = url; refresh(); }}),
           this.help(draft.person_id || !draft.id ? 'Shown in the sidebar, on their profile and in Activity.'
             : 'Shown in the sidebar, on their profile and in Activity. Saving a picture also adds them to Settings → People.', 'the picture')),
@@ -993,6 +1044,7 @@ class AccessManagerPanel extends HTMLElement {
           field('Display name', 'name', {maxlength: 60, autocomplete: 'off', placeholder: 'For example: Ana'}),
           field('Username', 'username', {maxlength: 64, autocomplete: 'off', placeholder: 'Lowercase, no spaces'})),
         password),
+      personSection,
 
       draft.id && !locked ? this.section({}, el('div', {class: 'danger-zone'},
         el('div', {class: 'grow'}, el('div', {class: 'title'}, 'Delete user')),
@@ -1019,6 +1071,8 @@ class AccessManagerPanel extends HTMLElement {
       changes.push(`Username: ${was.username} → ${username}`);
     const byRole = !draft.admin && !!this.data.roles.find(role => role.id === draft.role)?.local_only;
     if ((draft.local_only || byRole) && !was.local_only) changes.push(`Can only sign in from the home network${byRole ? ' (set by the role)' : ''}`);
+    if (draft.belongs && draft.belongs !== (was.belongs_to || '') && draft.person_id)
+      changes.push(`Their own person is removed from Settings → People${draft.person_trackers ? ', with its phones and trackers' : ''}; presence cards stop listing them`);
     return changes;
   }
 
@@ -1029,10 +1083,15 @@ class AccessManagerPanel extends HTMLElement {
     const payload = {type: 'access_manager/save_user', user_id: draft.id, name: draft.name.trim(),
       username: draft.username.trim() || null, admin: draft.admin, local_only: draft.local_only,
       enabled: draft.enabled, role_id: draft.role, starts_at: fromLocalInput(draft.starts), ends_at: fromLocalInput(draft.ends)};
+    payload.belongs_to = draft.belongs || null;
+    if (draft.belongs === 'shared:new') payload.shared_name = draft.sharedName.trim();
+    const rename = draft.belongs.startsWith('shared:') && draft.belongs !== 'shared:new' &&
+      draft.sharedName.trim() !== this.sharedName(draft.belongs) ? draft.sharedName.trim() : null;
     const newPassword = draft.changePassword && draft.password ? draft.password : null;
     if (newPassword) payload.password = newPassword;
     payload.require_change = !!newPassword && draft.require && !draft.self;
     await this.act(async () => {
+      if (rename) await this.call({type: 'access_manager/rename_shared', shared_id: draft.belongs, name: rename});
       const {user_id: userId} = await this.call(payload);
       await this.syncPerson(draft, userId);
     }, `Saved ${draft.name.trim()}.`);
@@ -1050,11 +1109,14 @@ class AccessManagerPanel extends HTMLElement {
 
   // The picture lives on the user's person, as in Settings → People. New users get a person
   // like HA's own "Add person" does; existing users get one only when a picture is added.
+  // A login that belongs to another person or a shared one has none of its own; one moved back
+  // to their own person gets one again.
   async syncPerson(draft, userId) {
+    if (draft.belongs) return;
     const changed = draft.picture !== (draft.original?.picture || null);
     if (draft.person_id) {
       if (changed) await this.call({type: 'person/update', person_id: draft.person_id, picture: draft.picture});
-    } else if (!draft.id || draft.picture) {
+    } else if (!draft.id || draft.picture || draft.original?.belongs_to) {
       await this.call({type: 'person/create', name: draft.name.trim(), user_id: userId, picture: draft.picture});
     }
   }
