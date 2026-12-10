@@ -203,7 +203,8 @@ def _integrations(hass, roles):
     gate = hass.data.get(f"{DOMAIN}_gate")
     found = gate.catalog() if gate else []
     known = {item["domain"] for item in found}
-    listed = sorted({domain for role in roles for domain in role.get("integrations") or ()} - known)
+    listed = sorted({domain for role in roles for key in ("integrations", "integrations_read")
+                     for domain in role.get(key) or ()} - known)
     return found + [{"domain": domain, "name": domain, "commands": 0, "routes": 0, "missing": True} for domain in listed]
 
 
@@ -281,6 +282,7 @@ async def ws_state(hass, connection, msg):
     vol.Optional("local_only", default=False): bool,
     vol.Optional("limits"): vol.Any(None, dict),
     vol.Optional("integrations"): vol.Any(None, [str]),
+    vol.Optional("integrations_read"): vol.Any(None, [str]),
 })
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -311,13 +313,14 @@ async def ws_save_role(hass, connection, msg):
         if pages is None:
             pages = [page["url_path"] for page in guards.page_catalog(hass)]
         # Other integrations: kept as they are when an older panel (still open) doesn't send them.
-        integrations = msg["integrations"] if "integrations" in msg else (
-            settings.get(msg["role_id"])["integrations"] if msg.get("role_id") else [])
+        stored = settings.get(msg["role_id"]) if msg.get("role_id") else {}
+        integrations = msg["integrations"] if "integrations" in msg else stored.get("integrations", [])
+        integrations_read = msg["integrations_read"] if "integrations_read" in msg else stored.get("integrations_read", [])
         await settings.set(
             role_id, pages, msg["notifications"], msg["history_data"], msg["activity_data"],
             assist=msg["assist"], search=msg["search"], edit_dashboard=msg["edit_dashboard"],
             default_duration=duration, local_only=msg["local_only"], limits=limits, profile=msg.get("profile"),
-            integrations=integrations)
+            integrations=integrations, integrations_read=integrations_read)
         # Members follow the role's "Local network only" right away (and get their own back if it's turned off).
         await hass.data[f"{DOMAIN}_users"].enforce_local_all()
         after = _role_snapshot(hass, role_id)

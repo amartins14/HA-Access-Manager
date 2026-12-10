@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.1
+
+- **Show only, for other integrations.** In 0.17.0 an integration was either off or fully on for
+  a role, so members lost the Easy Sidebar Pro layout an admin set for everyone unless they also
+  got its editor. Each integration is now **Off**, **Show only** or **On**. Show only lets members
+  read: its commands named like a read (`subscribe`, `get`, `list`...) and GET requests to its
+  endpoints. Anything that would save or change something is refused, and buttons other
+  integrations add to the sidebar's header (Easy Sidebar Pro's pencil) stay hidden unless one
+  integration is fully on for the role.
+
 ## 0.17.0
 
 - **Other integrations are an allow list.** Integrations you install yourself (from HACS, say)

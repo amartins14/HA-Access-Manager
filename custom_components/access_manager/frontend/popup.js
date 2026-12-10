@@ -164,6 +164,14 @@ function emptySectionHeading(grid) {
   }
 }
 
+// The sidebar's header (its menu button and title): HA draws its own parts as ha-* elements, so a
+// native button there was added by another integration's script, such as a sidebar editor's
+// pencil. Hidden unless the role has another integration fully on; their commands are refused
+// for members anyway (integration_gate.py).
+function sidebarHeader(sidebar) {
+  allowOnly(sidebar.shadowRoot, ['.menu > button']);
+}
+
 async function connected() {
   for (;;) {
     const ha = document.querySelector('home-assistant');
@@ -296,6 +304,7 @@ async function start() {
   afterRender('ha-more-info-logbook', section(access.activity_data, access.activity_page, '/logbook'));
   afterRender('hui-root', dashboardMenu(access));
   if (Array.isArray(access.profile)) profilePage(access.profile);
+  if (!access.sidebar_tools) afterRender('ha-sidebar', sidebarHeader);
   afterRender('hui-grid-section', emptySectionHeading);
   afterRender('ha-more-info-dialog', popupHeader(access));
 }

@@ -248,6 +248,27 @@ const member = {history_data: false, activity_data: false, history_page: false, 
   assert.equal(logbook.style.display, 'none', 'device activity is hidden without the data');
 }
 
+// --- Sidebar header: buttons another integration's script adds (Easy Sidebar Pro's pencil) ----
+{
+  const toggle = el('ha-icon-button', {class: 'menu-toggle'});
+  const title = el('div', {class: 'title'});
+  const pencil = el('button', {class: 'esp-btn esp-edit'});
+  const header = el('div', {class: 'menu'}, [toggle, title, pencil]);
+  const sidebar = el('ha-sidebar').attachShadow(header);
+  await load(member, [sidebar]);
+  const shadow = sidebar.shadowRoot;
+  assert.ok(!visible(pencil, shadow), 'a sidebar editor’s pencil is hidden for members');
+  assert.ok(visible(toggle, shadow) && visible(title, shadow), 'HA’s own header stays');
+  const late = header.appendChild(el('button', {class: 'esp-btn esp-all'}));
+  assert.ok(!visible(late, shadow), 'one added later is hidden too');
+}
+{
+  const pencil = el('button', {class: 'esp-btn esp-edit'});
+  const sidebar = el('ha-sidebar').attachShadow(el('div', {class: 'menu'}, [pencil]));
+  await load({...member, sidebar_tools: true}, [sidebar]);
+  assert.ok(visible(pencil, sidebar.shadowRoot), 'kept when the role has another integration fully on');
+}
+
 // --- Admins and users without a role: nothing changes ---------------------------------------
 {
   const extra = button('actionItems', ICON.puzzle);

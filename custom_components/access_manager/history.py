@@ -78,6 +78,8 @@ def describe_role_change(before, after):
         changes.append("Local network only" if new.get("local_only") else "Not local network only")
     if (old.get("integrations") or []) != (new.get("integrations") or []):
         changes.append(f"Other integrations: {', '.join(new.get('integrations') or []) or 'none'}")
+    if (old.get("integrations_read") or []) != (new.get("integrations_read") or []):
+        changes.append(f"Other integrations, show only: {', '.join(new.get('integrations_read') or []) or 'none'}")
     if (old.get("limits") or {}) != (new.get("limits") or {}):
         changes.append(f"Limits: {_limit_text(new.get('limits') or {})}")
     return changes

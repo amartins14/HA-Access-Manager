@@ -822,11 +822,14 @@ async def check_integration_gate(hass, bridge, admin, settings):
     view = EasyApi()
     app.router.add_get(view.url, request_handler_factory(hass, view, view.get))
 
-    async def rest(user):
-        route = next(r for res in app.router.resources() if res.canonical == EasyApi.url for r in res)
+    async def rest(user, method="GET"):
+        route = next(r for res in app.router.resources() if res.canonical == EasyApi.url for r in res
+                     if r.method == "GET")
         class Request(dict):
             match_info = {}
-        return await route._handler(Request({"hass_user": user, "ha_authenticated": True}))
+        request = Request({"hass_user": user, "ha_authenticated": True})
+        request.method = method  # The gate reads the method; the stand-in view answers any.
+        return await route._handler(request)
 
     guest = await hass.auth.async_create_user("Gate guest", group_ids=[FULL_ACCESS])
     role_id = await bridge.save_role(None, "Gate role", {}, {})
@@ -879,6 +882,26 @@ async def check_integration_gate(hass, bridge, admin, settings):
     handlers["easy_sidebar_pro/save"] = (custom("custom_components.easy_sidebar_pro.websocket", "esp2"), False)
     await settings.set(role_id, [], True)
     assert not member("easy_sidebar_pro/save")["success"]
+    # Show only: members read (the layout set for everyone) but can't save or change anything.
+    await settings.set(role_id, [], True, integrations_read=["easy_sidebar_pro"])
+    assert settings.get(role_id)["integrations_read"] == ["easy_sidebar_pro"]
+    assert member("easy_sidebar_pro/subscribe")["success"], "reading the layout is allowed"
+    assert not member("easy_sidebar_pro/save")["success"], "saving is refused"
+    handlers["easy_sidebar_pro/default/set"] = (custom("custom_components.easy_sidebar_pro.websocket", "d"), False)
+    handlers["easy_sidebar_pro/collapsed"] = (custom("custom_components.easy_sidebar_pro.websocket", "c"), False)
+    for command in ("easy_sidebar_pro/default/set", "easy_sidebar_pro/collapsed"):
+        assert not member(command)["success"], command
+    assert not member("browser_mod_connect")["success"]
+    assert (await rest(guest)).status == 200, "GET allowed with show only"
+    assert (await rest(guest, "POST")).status == 403, "POST refused with show only"
+    access = settings.popup_access(guest)
+    assert access["sidebar_tools"] is False, access
+    await settings.set(role_id, [], True, integrations=["easy_sidebar_pro"], integrations_read=["easy_sidebar_pro"])
+    assert settings.get(role_id)["integrations_read"] == [], "On wins over show only"
+    assert settings.popup_access(guest)["sidebar_tools"] is True
+    await settings.set(role_id, [], True)
+    for command in ("easy_sidebar_pro/default/set", "easy_sidebar_pro/collapsed"):
+        handlers.pop(command, None)
     restore()
     assert member("easy_sidebar_pro/save")["success"], "dispatch hook not removed"
     assert (await rest(guest)).status == 200, "REST route not restored"
@@ -1055,7 +1078,7 @@ async def main():
             assert not send(hass, "conversation/process", guest, text="hi")[0]["success"]
             assert send(hass, "access_manager/my_access", guest)[0]["result"] == {
                 "history_data": True, "activity_data": True, "history_page": False, "activity_page": False,
-                "assist": False, "search": True, "edit_dashboard": False,
+                "assist": False, "search": True, "edit_dashboard": False, "sidebar_tools": False,
                 "profile": ["page", "sign_out", "language", "region", "browser"]}
             assert settings.get(role_id)["integrations"] == []
             assert send(hass, "access_manager/my_access", admin)[0]["result"] is None
@@ -1075,7 +1098,7 @@ async def main():
             assert send(hass, "history/history_during_period", guest)[0]["success"]
             assert send(hass, "access_manager/my_access", guest)[0]["result"] == {
                 "history_data": True, "activity_data": True, "history_page": False, "activity_page": False,
-                "assist": True, "search": True, "edit_dashboard": True, "profile": list(PROFILE_PARTS)}
+                "assist": True, "search": True, "edit_dashboard": True, "sidebar_tools": False, "profile": list(PROFILE_PARTS)}
             # A page listed as allowed still disappears when its device data is off.
             await settings.set(role_id, ["lovelace", "history"], False, history_data=False)
             assert "history" not in send(hass, "get_panels", guest)[0]["result"]
@@ -1146,7 +1169,7 @@ async def main():
             reloaded_settings = RoleSettings(hass)
             await reloaded_settings.load()
             assert reloaded_settings.get(role_id) == {"pages": ["lovelace"], "profile": list(PROFILE_PARTS), "notifications": False,
-                                              "default_duration": None, "local_only": False, "limits": {}, "integrations": [],
+                                              "default_duration": None, "local_only": False, "limits": {}, "integrations": [], "integrations_read": [],
                                                       "history_data": True, "activity_data": True,
                                                       "assist": True, "search": True, "edit_dashboard": True}
             await settings.set(role_id, None, True)
