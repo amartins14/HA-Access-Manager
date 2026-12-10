@@ -24,6 +24,7 @@ from . import compat
 from .auth_bridge import AuthBridge, Incompatible
 from .const import DOMAIN, PANEL_URL, VERSION
 from . import assist_filter, guards, limit_guard, registry_filter
+from .integration_gate import IntegrationGate
 from .history import HistoryLog, describe_role_change, describe_user_change
 from .limits import clean_limits
 from .sign_in import PATH as SIGN_IN_PATH, OPEN_SECONDS, SignInCodes, SignInView, eligible
@@ -101,6 +102,10 @@ async def async_setup_entry(hass, entry):
     guards.install(patcher, settings)
     entry.async_on_unload(limit_guard.install(patcher, settings))
     entry.async_on_unload(assist_filter.install(patcher))
+    # Other (custom) integrations' commands and REST endpoints: an allow list per role.
+    gate = IntegrationGate(hass, settings)
+    entry.async_on_unload(gate.install(patcher))
+    hass.data[f"{DOMAIN}_gate"] = gate
     _report_compatibility(hass, compat.check(HA_VERSION, patcher.missing))
 
     # Pages are an allow list: roles saved as "every page" before that get today's pages, once
@@ -132,6 +137,7 @@ async def async_unload_entry(hass, entry):
     hass.data.pop(f"{DOMAIN}_compat", None)
     hass.data.pop(f"{DOMAIN}_history", None)
     hass.data.pop(f"{DOMAIN}_codes", None)
+    hass.data.pop(f"{DOMAIN}_gate", None)
     ir.async_delete_issue(hass, DOMAIN, ISSUE)
     return True
 
@@ -192,6 +198,15 @@ def _catalog(hass):
     }
 
 
+def _integrations(hass, roles):
+    """Other integrations a role can turn on: those installed now, and any a role still lists."""
+    gate = hass.data.get(f"{DOMAIN}_gate")
+    found = gate.catalog() if gate else []
+    known = {item["domain"] for item in found}
+    listed = sorted({domain for role in roles for domain in role.get("integrations") or ()} - known)
+    return found + [{"domain": domain, "name": domain, "commands": 0, "routes": 0, "missing": True} for domain in listed]
+
+
 def _error(connection, msg, err):
     connection.send_error(msg["id"], "access_manager_error", str(err))
 
@@ -242,6 +257,7 @@ async def ws_state(hass, connection, msg):
         connection.send_result(msg["id"], {
             "version": VERSION, "full_access": FULL_ACCESS, **_catalog(hass),
             "pages": guards.page_catalog(hass), "roles": roles,
+            "integrations": _integrations(hass, roles),
             "users": await hass.data[f"{DOMAIN}_users"].users(connection.user.id),
             "hidden_users": settings.hidden_users, "compat": hass.data.get(f"{DOMAIN}_compat"),
             "default_role": settings.default_role or FULL_ACCESS,
@@ -264,6 +280,7 @@ async def ws_state(hass, connection, msg):
     vol.Optional("default_duration"): vol.Any(None, int),
     vol.Optional("local_only", default=False): bool,
     vol.Optional("limits"): vol.Any(None, dict),
+    vol.Optional("integrations"): vol.Any(None, [str]),
 })
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -293,10 +310,14 @@ async def ws_save_role(hass, connection, msg):
         pages = msg.get("pages")
         if pages is None:
             pages = [page["url_path"] for page in guards.page_catalog(hass)]
+        # Other integrations: kept as they are when an older panel (still open) doesn't send them.
+        integrations = msg["integrations"] if "integrations" in msg else (
+            settings.get(msg["role_id"])["integrations"] if msg.get("role_id") else [])
         await settings.set(
             role_id, pages, msg["notifications"], msg["history_data"], msg["activity_data"],
             assist=msg["assist"], search=msg["search"], edit_dashboard=msg["edit_dashboard"],
-            default_duration=duration, local_only=msg["local_only"], limits=limits, profile=msg.get("profile"))
+            default_duration=duration, local_only=msg["local_only"], limits=limits, profile=msg.get("profile"),
+            integrations=integrations)
         # Members follow the role's "Local network only" right away (and get their own back if it's turned off).
         await hass.data[f"{DOMAIN}_users"].enforce_local_all()
         after = _role_snapshot(hass, role_id)

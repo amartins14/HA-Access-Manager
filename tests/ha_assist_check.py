@@ -176,6 +176,8 @@ async def main():
                       "entities": {hallway: "read", porch: "read"}}
             role_id = await bridge.save_role(None, "Guest access", policy=compiler.policy(grants))
             await settings.set_grants(role_id, grants)
+            # Saved as the role editor does; a role never saved there starts with Assist off.
+            await settings.set(role_id, [], True, assist=True)
             await bridge.assign(member.id, role_id)
             check = member.permissions.check_entity
             assert check(living, "control") and check(hallway, "read") and check(porch, "read")

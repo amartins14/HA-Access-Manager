@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.17.0
+
+- **Other integrations are an allow list.** Integrations you install yourself (from HACS, say)
+  can add commands, REST endpoints and buttons for every user: Easy Sidebar Pro's edit pencil
+  showed for members and let them save sidebar layouts. For members, every command and
+  signed-in endpoint of a custom integration is now refused unless their role turns it on, under
+  **Features → Other integrations**. One installed later starts off. Without its commands such
+  a plugin gets nothing from the server, so Easy Sidebar Pro no longer shows its pencil to them.
+  Home Assistant's own commands and admins are unaffected.
+- **Roles Access never saved start locked down.** A role made outside Access (a hand-made group)
+  used to keep every page and feature until saved in the editor. It now gets what a new role
+  starts with: no pages, no other integrations, device history and activity, Search, and the
+  profile page with Sign out, language and browser settings.
+- **Upgrading:** members lose the commands of every custom integration until you turn the ones
+  they need back on for their role (browser_mod and Alarmo cards, for example, need theirs).
+
+
 ## 0.16.0
 
 - **Know when a device gets access on its own.** When a device joins a room (added to Home

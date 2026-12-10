@@ -775,6 +775,122 @@ async def check_users(hass, bridge, admin):
     await bridge.delete_role(role)
 
 
+async def check_integration_gate(hass, bridge, admin, settings):
+    """Other (custom) integrations, such as Easy Sidebar Pro: their commands and REST endpoints are
+    refused for members until their role turns them on. Runs through HA's real websocket
+    connection, so the hook on its dispatch is what's tested."""
+    import logging
+    from homeassistant.components.websocket_api.connection import ActiveConnection
+    from homeassistant.helpers.http import HomeAssistantView, request_handler_factory
+    from custom_components.access_manager.integration_gate import IntegrationGate, command_owner
+
+    def custom(module, name):
+        def handler(hass_, connection, msg):
+            connection.send_result(msg["id"], {"by": name})
+        handler.__module__ = module
+        return handler
+
+    handlers = hass.data.setdefault("websocket_api", {})
+    original_get_states = handlers.get("get_states")
+    added = {
+        "easy_sidebar_pro/subscribe": custom("custom_components.easy_sidebar_pro.websocket", "esp"),
+        "easy_sidebar_pro/save": custom("custom_components.easy_sidebar_pro.websocket", "esp"),
+        "browser_mod_connect": custom("custom_components.browser_mod", "browser_mod"),
+        "mystery/thing": custom("some_library.module", "mystery"),
+        # A custom integration wrapping one of HA's own commands (as Access does): still HA's.
+        "get_states": custom("custom_components.other_wrapper", "get_states"),
+        "frontend/get_user_data": custom("custom_components.other_wrapper", "user_data"),
+    }
+    for command, handler in added.items():
+        handlers[command] = (handler, False)
+    assert command_owner("easy_sidebar_pro/save", added["easy_sidebar_pro/save"]) == "easy_sidebar_pro"
+    assert command_owner("get_states", added["get_states"]) is None
+    assert command_owner("config_entries/get", custom("custom_components.x", "x")) is None
+    assert command_owner("access_manager/my_access", custom("custom_components.access_manager", "own")) is None
+    assert command_owner("mystery/thing", added["mystery/thing"]) == "mystery"
+    from homeassistant.components.websocket_api import commands as ha_commands
+    assert command_owner("ping", ha_commands.handle_ping) is None
+
+    class EasyApi(HomeAssistantView):
+        url = "/api/easy_sidebar_pro/layout"
+        name = "api:easy_sidebar_pro"
+        requires_auth = True
+        async def get(self, request):
+            return web.Response(text="layout")
+    EasyApi.__module__ = "custom_components.easy_sidebar_pro.http"
+    app = hass.http.app
+    view = EasyApi()
+    app.router.add_get(view.url, request_handler_factory(hass, view, view.get))
+
+    async def rest(user):
+        route = next(r for res in app.router.resources() if res.canonical == EasyApi.url for r in res)
+        class Request(dict):
+            match_info = {}
+        return await route._handler(Request({"hass_user": user, "ha_authenticated": True}))
+
+    guest = await hass.auth.async_create_user("Gate guest", group_ids=[FULL_ACCESS])
+    role_id = await bridge.save_role(None, "Gate role", {}, {})
+    await bridge.assign(guest.id, role_id)
+    plain = await hass.auth.async_create_user("Plain user", group_ids=[FULL_ACCESS])  # No role: untouched.
+
+    patcher = CommandPatcher(hass)
+    gate = IntegrationGate(hass, settings)
+    restore = gate.install(patcher)
+    assert not patcher.missing, patcher.missing
+    names = {item["domain"]: item for item in gate.catalog()}
+    assert {"easy_sidebar_pro", "browser_mod", "mystery"} <= set(names), names
+    assert names["easy_sidebar_pro"]["commands"] == 2 and names["easy_sidebar_pro"]["routes"] == 1, names
+    assert "other_wrapper" not in names and "access_manager" not in names, names
+
+    code = ActiveConnection.__init__.__code__  # Its signature differs between HA releases.
+    parameters = set(code.co_varnames[:code.co_argcount + code.co_kwonlyargcount])
+    def connect(user):
+        sent = []
+        kwargs = {"logger": logging.getLogger("test"), "hass": hass, "send_message": sent.append,
+                  "user": user, "refresh_token": None, "remote": None}
+        connection = ActiveConnection(**{key: value for key, value in kwargs.items() if key in parameters})
+        counter = iter(range(1, 1000))
+        def ask(command):
+            sent.clear()
+            connection.async_handle({"id": next(counter), "type": command})
+            (reply,) = sent
+            reply = json.loads(reply) if isinstance(reply, (bytes, str)) else reply
+            return reply
+        return ask
+
+    member, boss, nobody = connect(guest), connect(admin), connect(plain)
+    for command in ("easy_sidebar_pro/subscribe", "easy_sidebar_pro/save", "browser_mod_connect", "mystery/thing"):
+        refused = member(command)
+        assert not refused["success"] and refused["error"]["code"] == "unauthorized", (command, refused)
+        assert boss(command)["success"], command
+        assert nobody(command)["success"], command
+    assert member("get_states")["success"] and member("frontend/get_user_data")["success"], "HA's own commands"
+    assert member("access_manager/my_access")["success"]
+    assert not member("nope/unknown")["success"]
+    assert (await rest(guest)).status == 403
+    assert (await rest(admin)).status == 200 and (await rest(plain)).status == 200
+    # Turned on for the role: their commands and endpoints work, the others stay off.
+    await settings.set(role_id, [], True, integrations=["easy_sidebar_pro"])
+    assert member("easy_sidebar_pro/save")["success"] and (await rest(guest)).status == 200
+    assert not member("browser_mod_connect")["success"]
+    # One installed later starts off, and an integration re-registering a command is still caught.
+    handlers["late_integration/do"] = (custom("custom_components.late_integration", "late"), False)
+    assert not member("late_integration/do")["success"]
+    handlers["easy_sidebar_pro/save"] = (custom("custom_components.easy_sidebar_pro.websocket", "esp2"), False)
+    await settings.set(role_id, [], True)
+    assert not member("easy_sidebar_pro/save")["success"]
+    restore()
+    assert member("easy_sidebar_pro/save")["success"], "dispatch hook not removed"
+    assert (await rest(guest)).status == 200, "REST route not restored"
+    for command in added:
+        handlers.pop(command, None)
+    handlers.pop("late_integration/do", None)
+    if original_get_states:
+        handlers["get_states"] = original_get_states
+    await bridge.assign(guest.id, FULL_ACCESS)
+    await bridge.delete_role(role_id)
+
+
 async def main():
     with TemporaryDirectory() as directory:
         hass = HomeAssistant(directory)
@@ -931,13 +1047,17 @@ async def main():
                 route = next(r for res in app.router.resources() if res.canonical == path for r in res)
                 return await route._handler({"hass_user": user})
 
-            # No settings saved yet: every page and notifications stay (installing changes nothing).
-            assert set(send(hass, "get_panels", guest)[0]["result"]) == set(panels)
-            assert send(hass, "media_source/browse_media", guest)[0]["success"]
-            assert send(hass, "persistent_notification/get", guest)[0]["success"]
+            # No settings saved yet: an allow list too. The role gets what a new role starts with:
+            # no pages, only the features that can't change HA, and no other integrations.
+            assert set(send(hass, "get_panels", guest)[0]["result"]) == {"profile", "notfound", "_my_redirect", "config"}
+            assert send(hass, "media_source/browse_media", guest)[0]["error"] == "unauthorized"
+            assert send(hass, "persistent_notification/get", guest)[0]["result"] == []
+            assert not send(hass, "conversation/process", guest, text="hi")[0]["success"]
             assert send(hass, "access_manager/my_access", guest)[0]["result"] == {
-                "history_data": True, "activity_data": True, "history_page": True, "activity_page": True,
-                "assist": True, "search": True, "edit_dashboard": True, "profile": list(PROFILE_PARTS)}
+                "history_data": True, "activity_data": True, "history_page": False, "activity_page": False,
+                "assist": False, "search": True, "edit_dashboard": False,
+                "profile": ["page", "sign_out", "language", "region", "browser"]}
+            assert settings.get(role_id)["integrations"] == []
             assert send(hass, "access_manager/my_access", admin)[0]["result"] is None
             await settings.set(role_id, ["lovelace", "history"], False, activity_data=False)
             # An allow list: HA's own routes (notfound, the my-link redirect) and admin-only panels are
@@ -1026,7 +1146,7 @@ async def main():
             reloaded_settings = RoleSettings(hass)
             await reloaded_settings.load()
             assert reloaded_settings.get(role_id) == {"pages": ["lovelace"], "profile": list(PROFILE_PARTS), "notifications": False,
-                                              "default_duration": None, "local_only": False, "limits": {},
+                                              "default_duration": None, "local_only": False, "limits": {}, "integrations": [],
                                                       "history_data": True, "activity_data": True,
                                                       "assist": True, "search": True, "edit_dashboard": True}
             await settings.set(role_id, None, True)
@@ -1123,12 +1243,13 @@ async def main():
             await check_password_migration(hass, bridge)
             await check_limits(hass, bridge, admin, living_room)
             await check_sign_in(hass, bridge, admin)
+            await check_integration_gate(hass, bridge, admin, settings)
             patcher.restore()
             assert send(hass, "persistent_notification/get", guest)[0]["result"] != []
             assert (await rest("/api/logbook", guest)).status == 200, "REST route not restored"
             assert (await rest("/api/events", guest)).status == 200, "events route restored"
             print("HA runtime: auth store, registries, registry-list filtering, pages, Activity, notifications, "
-                  "REST, live edits, admin guard, reload, users (CRUD, access windows, temporary passwords), version warning, device and entity exceptions, new-device notices, role local-only, default role, password migration, action limits, preview, extend, sign-in codes passed")
+                  "REST, live edits, admin guard, reload, users (CRUD, access windows, temporary passwords), version warning, device and entity exceptions, new-device notices, role local-only, default role, password migration, action limits, preview, extend, sign-in codes, other integrations passed")
         finally:
             await hass.async_stop(force=True)
 

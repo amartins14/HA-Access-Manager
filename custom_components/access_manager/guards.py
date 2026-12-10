@@ -191,7 +191,7 @@ def install(patcher, settings):
             # Once a role has a page list, it is an allow list: a page the role keeps, HA's own
             # routes, and admin-only panels (HA itself leaves those out for non-admins). A panel
             # with no sidebar title that an integration adds is none of these, so it is off too.
-            # A role without a page list keeps HA's defaults (installing changes nothing).
+            # A role saved before pages were an allow list (None) keeps every page until pinned at start-up.
             pages = {page["url_path"] for page in page_catalog(hass)} | {PROFILE}
             panels = hass.data.get("frontend_panels") or {}
             overrides = hass.data.get("frontend_panels_config") or {}

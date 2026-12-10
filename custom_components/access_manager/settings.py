@@ -1,12 +1,12 @@
 """Per-role settings HA's policy format cannot hold: pages, the parts of the profile page,
-device history/activity, notifications, and the dashboard menu (Search, Assist, Edit).
+device history/activity, notifications, the dashboard menu (Search, Assist, Edit) and other
+(custom) integrations.
 
-Stored in /config/.storage/access_manager.roles. A role with no entry keeps HA's defaults
-(every non-admin page, history and activity in device popups, notifications shown), so
-installing or upgrading changes nothing.
-
-Pages are an allow list: once a role is saved, a page it doesn't list (including one an
-integration adds later) is off. The profile page and its parts work the same way.
+Stored in /config/.storage/access_manager.roles. Everything here is an allow list: what a role
+doesn't turn on is off. A role Access has never saved (a group made by hand, say) gets what a
+new role starts with (NEW_ROLE): no pages, no other integrations, and only the features that
+can't change Home Assistant. A page or integration added later starts off, and so does a
+profile page part a later HA adds.
 
 Sidebar pages and device data are separate: a role can keep a device's history in its
 popup without the History page. Without the data, though, the page cannot work, so turning
@@ -24,6 +24,15 @@ PROFILE_PARTS = ("page", "edit_profile", "sign_out", "theme", "dashboard", "side
                  "browser", "password", "mfa", "sessions", "tokens")
 DATA_PAGES = {"history_data": "history", "activity_data": "logbook"}
 FLAGS = ("history_data", "activity_data", "notifications", "assist", "search", "edit_dashboard")
+# What a role starts with until it is saved: only what lets members look, never what changes
+# Home Assistant or reaches past their own browser. Same as the panel's New role.
+NEW_ROLE_PROFILE = ("page", "sign_out", "language", "region", "browser")
+NEW_ROLE_FLAGS = ("history_data", "activity_data", "search")
+
+
+def clean_integrations(domains):
+    """A role's other integrations: a sorted list of domains (None or nothing = none)."""
+    return sorted({str(domain) for domain in domains or () if str(domain)})
 
 
 def clean_profile(parts):
@@ -73,22 +82,28 @@ class RoleSettings:
 
     def get(self, role_id):
         value = self._roles.get(role_id) or {}
+        saved = "pages" in value  # Saved in the role editor (set), not only converted (grants).
         pages = value.get("pages")
         duration = value.get("default_duration")
         profile = value.get("profile")
-        return {"pages": sorted(pages) if isinstance(pages, list) else None,
+        if not isinstance(profile, list) and not saved:
+            profile = list(NEW_ROLE_PROFILE)
+        integrations = value.get("integrations")
+        return {"pages": sorted(pages) if isinstance(pages, list) else (None if saved else []),
                 "profile": clean_profile(profile if isinstance(profile, list) else None),
                 "default_duration": duration if isinstance(duration, int) and not isinstance(duration, bool) else None,
                 "local_only": value.get("local_only") is True,
                 "limits": _stored_limits(value.get("limits")),
-                **{flag: value.get(flag, True) is not False for flag in FLAGS}}
+                "integrations": clean_integrations(integrations if isinstance(integrations, list) else None),
+                **{flag: (value.get(flag, True) is not False) if saved else flag in NEW_ROLE_FLAGS for flag in FLAGS}}
 
     async def set(self, role_id, pages, notifications=True, history_data=True, activity_data=True,
-                  default_duration=None, local_only=False, limits=None, profile=None, **flags):
+                  default_duration=None, local_only=False, limits=None, profile=None, integrations=None, **flags):
         """Save a role's settings; flags not given (assist, search, edit_dashboard) default to on.
         `default_duration` (hours, None = no limit) pre-fills a new member's access end.
         `local_only` keeps every member on HA's "Local network only" (see UserManager).
-        `profile` lists the profile page parts they keep (None = all)."""
+        `profile` lists the profile page parts they keep (None = all).
+        `integrations` lists the other integrations whose commands members may use (None = none)."""
         values = {"notifications": notifications, "history_data": history_data, "activity_data": activity_data,
                   **flags}
         grants = (self._roles.get(role_id) or {}).get("grants")
@@ -97,6 +112,7 @@ class RoleSettings:
                                 "default_duration": clean_duration(default_duration),
                                 "local_only": bool(local_only),
                                 "limits": clean_limits(limits),
+                                "integrations": clean_integrations(integrations),
                                 **{flag: bool(values.get(flag, True)) for flag in FLAGS},
                                 **({"grants": grants} if grants is not None else {})}
         await self._save()
@@ -154,6 +170,11 @@ class RoleSettings:
         """Whether the user keeps this part of their profile page (and the page itself)."""
         settings = self.for_user(user)
         return settings is None or ("page" in settings["profile"] and part in settings["profile"])
+
+    def allows_integration(self, user, domain):
+        """Whether the user may use a custom integration's commands (admins and non-members: yes)."""
+        settings = self.for_user(user)
+        return settings is None or domain in settings["integrations"]
 
     def allows_page(self, user, url_path):
         settings = self.for_user(user)
