@@ -15,6 +15,11 @@ commands, though, they get nothing from the server: Easy Sidebar Pro, for exampl
 edit pencil only once its own `subscribe` command answers. Whatever such a script does through
 Home Assistant's own commands is checked like anything else the member does.
 
+Each integration is Off, Show only or On for a role. Show only lets members read: commands
+named like a read (`<domain>/subscribe`, `<domain>/get_layout`, `<domain>/list`...; see READ) and
+GET requests to its endpoints. Anything else, saving or changing something, is refused. That
+keeps, say, the sidebar layout an admin set for everyone in Easy Sidebar Pro, without its editor.
+
 Which integration a command belongs to: Home Assistant's built-in commands are named after
 the built-in integration that owns them (`frontend/...`, `config/...`) or are core commands
 without a prefix (`get_states`). A command is a custom integration's when its handler comes
@@ -36,6 +41,17 @@ from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 NOT_ALLOWED = "Not available for your role"
+# Show only: the action of a command (the part after its integration's name) must start with one
+# of these words. Anything else is taken to change something and refused.
+READ = ("subscribe", "get", "list", "info", "status", "fetch", "load", "read", "view", "search", "config")
+READ_METHODS = frozenset({"GET", "HEAD"})
+
+
+def reads_only(command):
+    """Whether a command's name says it only reads, e.g. easy_sidebar_pro/subscribe."""
+    action = command.split("/", 1)[1] if "/" in command else ""
+    first = action.replace("/", "_").split("_", 1)[0].lower()
+    return first in READ
 DISPATCH = "websocket_api ActiveConnection.async_handle"
 # HA's own command prefixes that aren't a built-in integration's folder name.
 CORE_PREFIXES = frozenset({"condition_platforms", "config_entries", "entity", "generic_camera", "integration",
@@ -136,11 +152,14 @@ class IntegrationGate:
         self._owners[command] = (handler, owner)
         return owner
 
-    def refuses(self, user, owner):
+    def refuses(self, user, owner, reading=False):
+        """Whether a member's role refuses this integration; `reading`: the request only reads."""
         if owner is None or user is None or user.is_admin:
             return False
         role = self.settings.for_user(user)
-        return role is not None and owner not in role["integrations"]
+        if role is None or owner in role["integrations"]:
+            return False
+        return not (reading and owner in role["integrations_read"])
 
     def refuses_command(self, user, command, handlers):
         if user is None or user.is_admin or not isinstance(command, str):
@@ -148,7 +167,7 @@ class IntegrationGate:
         entry = handlers.get(command) if isinstance(handlers, dict) else None
         if not entry:
             return False  # HA answers "Unknown command" itself.
-        return self.refuses(user, self.owner(command, entry[0]))
+        return self.refuses(user, self.owner(command, entry[0]), reads_only(command))
 
     def catalog(self):
         """Custom integrations a role can turn on: [{"domain", "name", "commands", "routes"}]."""
@@ -215,7 +234,7 @@ class IntegrationGate:
 
     def _route_gate(self, owner, handler):
         async def guarded(request):
-            if self.refuses(request.get("hass_user"), owner):
+            if self.refuses(request.get("hass_user"), owner, getattr(request, "method", None) in READ_METHODS):
                 return web.json_response({"message": NOT_ALLOWED}, status=403)
             return await handler(request)
         return guarded

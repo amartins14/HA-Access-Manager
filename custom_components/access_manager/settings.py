@@ -95,15 +95,20 @@ class RoleSettings:
                 "local_only": value.get("local_only") is True,
                 "limits": _stored_limits(value.get("limits")),
                 "integrations": clean_integrations(integrations if isinstance(integrations, list) else None),
+                "integrations_read": sorted(set(clean_integrations(value.get("integrations_read") if isinstance(
+                    value.get("integrations_read"), list) else None)) - set(clean_integrations(
+                        integrations if isinstance(integrations, list) else None))),
                 **{flag: (value.get(flag, True) is not False) if saved else flag in NEW_ROLE_FLAGS for flag in FLAGS}}
 
     async def set(self, role_id, pages, notifications=True, history_data=True, activity_data=True,
-                  default_duration=None, local_only=False, limits=None, profile=None, integrations=None, **flags):
+                  default_duration=None, local_only=False, limits=None, profile=None, integrations=None,
+            integrations_read=None, **flags):
         """Save a role's settings; flags not given (assist, search, edit_dashboard) default to on.
         `default_duration` (hours, None = no limit) pre-fills a new member's access end.
         `local_only` keeps every member on HA's "Local network only" (see UserManager).
         `profile` lists the profile page parts they keep (None = all).
-        `integrations` lists the other integrations whose commands members may use (None = none)."""
+        `integrations` lists the other integrations whose commands members may use (None = none);
+        `integrations_read` those they may only read from ("Show only", see integration_gate)."""
         values = {"notifications": notifications, "history_data": history_data, "activity_data": activity_data,
                   **flags}
         grants = (self._roles.get(role_id) or {}).get("grants")
@@ -113,6 +118,8 @@ class RoleSettings:
                                 "local_only": bool(local_only),
                                 "limits": clean_limits(limits),
                                 "integrations": clean_integrations(integrations),
+                                "integrations_read": sorted(set(clean_integrations(integrations_read))
+                                                            - set(clean_integrations(integrations))),
                                 **{flag: bool(values.get(flag, True)) for flag in FLAGS},
                                 **({"grants": grants} if grants is not None else {})}
         await self._save()
@@ -196,4 +203,7 @@ class RoleSettings:
                 "activity_page": self.allows_page(user, "logbook"),
                 "assist": settings["assist"], "search": settings["search"],
                 "edit_dashboard": settings["edit_dashboard"],
+                # Buttons other integrations add to the sidebar's header (a sidebar editor's pencil):
+                # shown only when one of them is fully on for the role.
+                "sidebar_tools": bool(settings["integrations"]),
                 "profile": [part for part in settings["profile"] if self.allows_profile(user, part)]}
