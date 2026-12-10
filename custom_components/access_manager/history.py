@@ -54,7 +54,15 @@ def describe_user_change(before, after, role_name, password_reset=False):
         changes.append({"text": "Until", "time": after["ends_at"]} if after.get("ends_at") else "No end date")
     if before.get("local_only") != after.get("local_only"):
         changes.append("Local network only" if after.get("local_only") else "Can sign in from anywhere")
+    if before.get("belongs_to") != after.get("belongs_to"):
+        changes.append(f"Person: {describe_belongs(before)} → {describe_belongs(after)}")
     return changes
+
+
+def describe_belongs(row):
+    if not row.get("belongs_to"):
+        return "their own"
+    return f"{row.get('belongs_name')}{' (shared)' if row['belongs_to'].startswith('shared:') else ''}"
 
 
 def describe_role_change(before, after):

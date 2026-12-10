@@ -25,14 +25,14 @@ from .auth_bridge import AuthBridge, Incompatible
 from .const import DOMAIN, PANEL_URL, VERSION
 from . import assist_filter, guards, limit_guard, registry_filter
 from .integration_gate import IntegrationGate
-from .history import HistoryLog, describe_role_change, describe_user_change
+from .history import HistoryLog, describe_belongs, describe_role_change, describe_user_change
 from .limits import clean_limits
 from .sign_in import PATH as SIGN_IN_PATH, OPEN_SECONDS, SignInCodes, SignInView, eligible
 from .settings import PROFILE_PARTS, RoleSettings
 from .ws_patch import CommandPatcher
 from .grants import RoleCompiler, entity_index
 from .roles import FULL_ACCESS, resolve, validate_grants, validate_overrides
-from .users import UserManager
+from .users import KEEP, UserManager
 from .access_window import clean_duration
 
 ASSETS = "/access-manager-assets"
@@ -61,7 +61,7 @@ async def async_setup(hass, config):
         StaticPathConfig(ASSETS, str(Path(__file__).parent / "frontend"), False)
     ])
     for handler in (ws_state, ws_save_role, ws_delete_role, ws_assign, ws_hide_user, ws_my_access,
-                    ws_save_user, ws_delete_user, ws_my_password, ws_set_my_password, ws_set_default_role,
+                    ws_save_user, ws_delete_user, ws_rename_shared, ws_my_password, ws_set_my_password, ws_set_default_role,
                     ws_extend_user, ws_preview_role, ws_sign_in_code):
         websocket_api.async_register_command(hass, handler)
     hass.http.register_view(SignInView())  # Answers "expired" while Access is disabled.
@@ -260,6 +260,7 @@ async def ws_state(hass, connection, msg):
             "pages": guards.page_catalog(hass), "roles": roles,
             "integrations": _integrations(hass, roles),
             "users": await hass.data[f"{DOMAIN}_users"].users(connection.user.id),
+            **hass.data[f"{DOMAIN}_users"].people_catalog(),
             "hidden_users": settings.hidden_users, "compat": hass.data.get(f"{DOMAIN}_compat"),
             "default_role": settings.default_role or FULL_ACCESS,
             "history": hass.data[f"{DOMAIN}_history"].entries(),
@@ -408,6 +409,7 @@ def _users(hass):
     vol.Optional("role_id", default=FULL_ACCESS): str,
     vol.Optional("starts_at"): vol.Any(None, str), vol.Optional("ends_at"): vol.Any(None, str),
     vol.Optional("require_change", default=False): bool,
+    vol.Optional("belongs_to"): vol.Any(None, str), vol.Optional("shared_name"): vol.Any(None, str),
 })
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -419,15 +421,33 @@ async def ws_save_user(hass, connection, msg):
             connection.user, msg.get("user_id"), name=msg["name"], username=msg.get("username") or None,
             password=msg.get("password") or None, admin=msg["admin"], local_only=msg["local_only"],
             enabled=msg["enabled"], role_id=msg["role_id"], starts_at=msg.get("starts_at"),
-            ends_at=msg.get("ends_at"), require_change=msg["require_change"])
+            ends_at=msg.get("ends_at"), require_change=msg["require_change"],
+            belongs_to=msg["belongs_to"] if "belongs_to" in msg else KEEP, shared_name=msg.get("shared_name"))
         after = await _user_row(hass, connection, user_id)
         if before is None:
             _log(hass, connection, f"Created user {after['name']}",
-                 ["Administrator" if after["admin"] else f"Role: {_role_name(hass, after['role'])}"])
+                 ["Administrator" if after["admin"] else f"Role: {_role_name(hass, after['role'])}"]
+                 + ([f"Person: {describe_belongs(after)}"] if after.get("belongs_to") else []))
         elif changes := describe_user_change(before, after, lambda role: _role_name(hass, role),
                                              password_reset=bool(msg.get("password"))):
             _log(hass, connection, f"Changed {after['name']}", changes)
         connection.send_result(msg["id"], {"user_id": user_id})
+    except ValueError as err:
+        _error(connection, msg, err)
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "access_manager/rename_shared", vol.Required("shared_id"): str, vol.Required("name"): str,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_rename_shared(hass, connection, msg):
+    """Rename a shared person (the household's kiosks, say). Display only: no access changes."""
+    try:
+        old, new = await _users(hass).rename_shared(msg["shared_id"], msg["name"])
+        if old != new:
+            _log(hass, connection, f"Renamed shared person {old} to {new}")
+        connection.send_result(msg["id"], {})
     except ValueError as err:
         _error(connection, msg, err)
 

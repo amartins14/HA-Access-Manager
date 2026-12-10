@@ -13,7 +13,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.17.1-18BCF2?style=for-the-badge" alt="Version 0.17.1">
+  <img src="https://img.shields.io/badge/version-0.18.0-18BCF2?style=for-the-badge" alt="Version 0.18.0">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
   <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -150,6 +150,21 @@ The editor has two tabs, **Account** and **Access**.
   signed out everywhere, at the exact time, also after a restart.
 - **Safety:** you can't disable, time-limit, demote or delete the owner or yourself. Risky
   changes (role, administrator, sign-in off, new password or username, local only) ask first.
+- **Person** (Account): Home Assistant links a person to only one user, so a second login of
+  someone (a wall tablet signed in as its own user, say) shows up as another person in presence
+  cards. Under **Belongs to**, pick:
+  - **Their own person** (the default): listed on its own, as before.
+  - **Another person**: the login is one more account of theirs. It shows their picture and
+    *Another login of …* in the Users list.
+  - **A shared person**, or **New shared person…**: for logins the whole household shares, such
+    as kiosks. Name it what you like (*Home*, say); the Users list shows its logins in a section
+    of their own, and changing the name there renames it for all of them. A shared person exists
+    only in Access, never in Settings → People, so presence cards don't list it.
+
+  Either way the login's own person is removed from Settings → People when you save (the save
+  asks first, and says if it had phones or trackers), so presence cards list everyone once.
+  Moving it back to *Their own person* creates one again. Only how they're listed changes: what
+  they can see and do still comes from their role.
 - **Delete** (Account) removes the user and their login. The dialog also offers to delete their
   *person* (Settings → People): ticked when it has no phones or trackers, unticked when it has,
   since deleting it also removes their presence history.
@@ -390,7 +405,7 @@ off. If HA's auth storage itself changed, setup stops instead, and existing role
 |---|---|
 | Role permissions (the explicit entity lists) | HA's own `/config/.storage/auth` |
 | Room/device/entity levels, pages, features, limits, default duration | `/config/.storage/access_manager.roles` |
-| Access windows; members' own *Local network only* while a role sets it; temporary-password hashes (never the password) | `/config/.storage/access_manager.users` |
+| Access windows; members' own *Local network only* while a role sets it; temporary-password hashes (never the password); who each login belongs to and the shared people | `/config/.storage/access_manager.users` |
 | Change history (latest 300) | `/config/.storage/access_manager.history` |
 | User pictures | On the user's *person*, in HA's image store |
 
