@@ -657,6 +657,31 @@ assert.ok(panel.editing.profile.has('page'));
 panel.editing = null;
 console.log('Panel: pages and profile parts saved as allow lists');
 
+// Other integrations: an allow list on the Features tab, off for a new role and for any not listed.
+panel.data.integrations = [{domain: 'easy_sidebar_pro', name: 'Easy Sidebar Pro', commands: 5, routes: 0},
+  {domain: 'alarmo', name: 'Alarmo', commands: 9, routes: 1}];
+panel.edit(null);
+assert.deepEqual([...panel.editing.integrations], [], 'a new role starts with no other integrations');
+panel.edit({...panel.data.roles[0], integrations: ['alarmo', 'gone_now']});
+panel.editing.tab = 'features';
+panel.render();
+assert.ok(texts(panel.shadowRoot).includes('Other integrations') && texts(panel.shadowRoot).includes('Easy Sidebar Pro'),
+  'Features lists the other integrations');
+assert.ok(texts(panel.shadowRoot).includes('Not installed or not loaded right now'), 'a listed one that is gone still shows');
+assert.ok(!tabTexts().some(t => t.startsWith('Features') && t.endsWith('changed')));
+panel.editing.integrations.add('easy_sidebar_pro');
+panel.render();
+assert.ok(tabTexts().some(t => t.startsWith('Features') && t.endsWith('changed')), 'turning one on marks Features');
+limitCalls.length = 0;
+const savingOthers = panel.save(panel.editing);
+await new Promise(r => setTimeout(r, 0));
+if (asked) answer(true);
+await savingOthers; await new Promise(r => setTimeout(r, 10));
+assert.deepEqual(limitCalls.find(m => m.type === 'access_manager/save_role').integrations, ['alarmo', 'easy_sidebar_pro', 'gone_now']);
+panel.editing = null;
+panel.data.integrations = [];
+console.log('Panel: other integrations are an allow list per role');
+
 // Preview: what members get, resolved by the server with unsaved changes.
 panel.data.devices = [{id: 'd1', name: 'Ceiling', area_id: 'living_room', count: 2}];
 panel.data.entities = [{entity_id: 'light.ceiling', name: 'Ceiling light', device_id: 'd1', area_id: 'living_room'},

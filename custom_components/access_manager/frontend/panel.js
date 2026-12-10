@@ -668,6 +668,7 @@ class AccessManagerPanel extends HTMLElement {
     if (role.default_duration) facts.push({text: `Access for ${durationText(role.default_duration)}`});
     if (role.local_only) facts.push({text: 'Local network only'});
     if (role.limits && Object.keys(role.limits).length) facts.push({text: 'Limits'});
+    if (role.integrations?.length) facts.push({text: plural(role.integrations.length, 'other integration')});
     const off = FLAGS.filter(flag => !role[flag]).map(flag => SHORT[flag]);
     if (off.length) facts.push({text: short ? `${plural(off.length, 'feature')} off` : `Off: ${off.join(', ')}`, off: true});
     return facts.filter(Boolean);
@@ -741,11 +742,12 @@ class AccessManagerPanel extends HTMLElement {
     const shown = this.visibleRooms(draft).length;
     const pages = this.data.pages.filter(page => this.pageOn(draft, page.url_path)).length + (draft.profile.has('page') ? 1 : 0);
     const parts = draft.profile.has('page') ? PROFILE_PARTS.filter(part => draft.profile.has(part)).length : 0;
-    const features = FLAGS.filter(flag => draft[flag]).length + parts;
+    const others = this.otherIntegrations(draft);
+    const features = FLAGS.filter(flag => draft[flag]).length + parts + others.filter(item => draft.integrations.has(item.domain)).length;
     return [
       ['rooms', 'Rooms', `${shown}/${this.data.areas.length}`, now.rooms !== was.rooms],
       ['pages', 'Pages', `${pages}/${this.data.pages.length + 1}`, now.pages !== was.pages],
-      ['features', 'Features', `${features}/${FLAGS.length + PROFILE_PARTS.length}`, now.features !== was.features],
+      ['features', 'Features', `${features}/${FLAGS.length + PROFILE_PARTS.length + others.length}`, now.features !== was.features],
       ['preview', 'Preview', '', false],
       ['settings', 'Settings', draft.name.trim() ? '' : 'name needed', now.settings !== was.settings, !draft.name.trim()],
     ];
@@ -1128,10 +1130,10 @@ class AccessManagerPanel extends HTMLElement {
     this.editing = role
       ? {id: role.id, name: role.name, areas: {...role.areas}, devices: {...(role.devices || {})}, entities: {...role.entities}, editable: role.editable, deviceQuery: '',
          pages: new Set(role.pages ?? this.data.pages.map(page => page.url_path)),
-         profile: new Set(role.profile ?? ['page', ...PROFILE_PARTS]),
+         profile: new Set(role.profile ?? ['page', ...PROFILE_PARTS]), integrations: new Set(role.integrations || []),
          ...Object.fromEntries(FLAGS.map(flag => [flag, role[flag] !== false]))}
       : {id: null, name: '', areas: {}, devices: {}, entities: {}, editable: true, deviceQuery: '',
-         pages: new Set(), profile: new Set(NEW_ROLE_PROFILE), ...Object.fromEntries(FLAGS.map(flag => [flag, NEW_ROLE_FLAGS.includes(flag)]))};
+         pages: new Set(), profile: new Set(NEW_ROLE_PROFILE), integrations: new Set(), ...Object.fromEntries(FLAGS.map(flag => [flag, NEW_ROLE_FLAGS.includes(flag)]))};
     this.editing.limits = limitDraft(role?.limits, this.tempUnit());
     // Default access duration as a count and unit, e.g. 72 h -> 3 days.
     const hours = role?.default_duration;
@@ -1154,7 +1156,7 @@ class AccessManagerPanel extends HTMLElement {
       pages: JSON.stringify([this.data.pages.filter(page => draft.pages.has(page.url_path)).map(page => page.url_path),
         draft.profile.has('page')]),
       features: JSON.stringify([FLAGS.map(flag => draft[flag]), PROFILE_PARTS.filter(part => draft.profile.has(part)),
-        limitValues(draft.limits)]),
+        limitValues(draft.limits), [...draft.integrations].sort()]),
       settings: JSON.stringify([draft.name.trim(), this.durationHours(draft), !!draft.local_only]),
     };
   }
@@ -1226,7 +1228,7 @@ class AccessManagerPanel extends HTMLElement {
     while (taken.has(`${base} (${number})`.toLowerCase())) number += 1;
     this.editing = {...draft, id: null, name: `${base} (${number})`.slice(0, 40), editable: true,
       areas: {...draft.areas}, devices: {...draft.devices}, entities: {...draft.entities}, pages: new Set(draft.pages),
-      profile: new Set(draft.profile), limits: JSON.parse(JSON.stringify(draft.limits)), preview: null,
+      profile: new Set(draft.profile), integrations: new Set(draft.integrations), limits: JSON.parse(JSON.stringify(draft.limits)), preview: null,
       tab: 'settings', openRooms: new Set(draft.openRooms), openDevices: new Set(draft.openDevices), saved: '', savedParts: {}};
     this.say(`Copied from ${draft.name.trim()}. Change what you need, then save.`);
     this.render();
@@ -1453,7 +1455,7 @@ class AccessManagerPanel extends HTMLElement {
               on => { flags.forEach(flag => { draft[flag] = on; }); refresh(); }) : null),
           items.map(([flag, title, help]) => this.toggleRow(title, null, draft[flag], on => { draft[flag] = on; refresh(); }, false, false, 'option', null, help)),
         ];
-      })), this.limitsCard(draft)), el('div', {class: 'colw'}, this.profileCard(draft, refresh)))];
+      })), this.limitsCard(draft)), el('div', {class: 'colw'}, this.profileCard(draft, refresh), this.integrationsCard(draft, refresh)))];
 
     if (draft.tab === 'preview') return [notice, ...this.renderPreview(draft)];
 
@@ -1500,6 +1502,30 @@ class AccessManagerPanel extends HTMLElement {
     const all = states.every(Boolean), some = states.some(Boolean);
     return checkbox({checked: all, mixed: some && !all, label, text: 'All', disabled: this.editing && !this.editing.editable,
       onChange: () => onChange(!all)});
+  }
+
+  // Other (custom) integrations whose commands members may use: installed now, plus any the role
+  // still lists that isn't (removed, or not loaded yet).
+  otherIntegrations(draft) {
+    const known = this.data.integrations || [];
+    const domains = new Set(known.map(item => item.domain));
+    return [...known, ...[...(draft?.integrations || [])].filter(domain => !domains.has(domain)).sort()
+      .map(domain => ({domain, name: domain, missing: true}))];
+  }
+
+  // The Features tab's allow list of other integrations: all off until turned on, including any
+  // installed later. Their frontend parts (a sidebar editor's pencil, say) get nothing from the
+  // server while off, and what they'd do through Home Assistant's own commands is checked as usual.
+  integrationsCard(draft, refresh) {
+    const items = this.otherIntegrations(draft);
+    const set = (domains, on) => { domains.forEach(domain => draft.integrations[on ? 'add' : 'delete'](domain)); refresh(); };
+    return this.section({title: 'Other integrations',
+      help: 'Integrations you installed yourself, for example from HACS, can add their own commands and buttons for every user. Members can only use the ones turned on here; any installed later starts off. Buttons such an integration draws in the app may still show, but Home Assistant refuses what they’d do.',
+      extra: items.length > 1 ? this.master('All other integrations', items.map(item => draft.integrations.has(item.domain)),
+        on => set(items.map(item => item.domain), on)) : null},
+    items.length ? items.map(item => this.toggleRow(item.name, item.missing ? 'Not installed or not loaded right now' : item.domain,
+      draft.integrations.has(item.domain), on => set([item.domain], on), !draft.editable, !!item.missing, 'option'))
+      : el('div', {class: 'empty'}, 'No other integration adds commands right now. Any you install later starts off.'));
   }
 
   // The profile page and its parts, for the Pages tab.
@@ -1671,6 +1697,10 @@ class AccessManagerPanel extends HTMLElement {
       this.factRow('Pages', pages.length ? pages.join(', ') : 'None'),
       this.factRow('Profile page', !profile ? 'Hidden' : profile.length ? profile.join(', ') : 'Only their name'),
       this.factRow('Features', on.length ? on.map(text => text[0].toUpperCase() + text.slice(1)).join(', ') : 'None'),
+      this.factRow('Other integrations', (() => {
+        const names = this.otherIntegrations(draft).filter(item => draft.integrations.has(item.domain)).map(item => item.name);
+        return names.length ? names.join(', ') : 'None';
+      })()),
       this.factRow('Limits', limitText.length ? limitText.join(', ') : 'None'),
       draft.local_only ? this.factRow('Sign-in', 'Local network only') : null);
     const pair = second => [el('div', {class: 'cols'}, el('div', {class: 'colw'}, summary), el('div', {class: 'colw'}, second))];
@@ -1752,7 +1782,7 @@ class AccessManagerPanel extends HTMLElement {
       confirm: 'Save'})) return;
     this.act(() => this.call({type: 'access_manager/save_role', role_id: draft.id, name: draft.name, areas: draft.areas,
       devices: draft.devices, entities: draft.entities, pages: this.data.pages.map(p => p.url_path).filter(url => this.pageOn(draft, url)),
-      profile: this.profileOf(draft),
+      profile: this.profileOf(draft), integrations: [...draft.integrations].sort(),
       ...Object.fromEntries(FLAGS.map(flag => [flag, draft[flag]])), default_duration: this.durationHours(draft),
       local_only: !!draft.local_only, limits: this.limitsOf(draft)}),
       `Saved ${draft.name.trim()}.`).then(() => { if (!this.editing) { this.tab = 'roles'; this.render(); } });

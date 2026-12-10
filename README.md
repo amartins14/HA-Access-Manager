@@ -13,7 +13,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.16.0-18BCF2?style=for-the-badge" alt="Version 0.16.0">
+  <img src="https://img.shields.io/badge/version-0.17.0-18BCF2?style=for-the-badge" alt="Version 0.17.0">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
   <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -57,6 +57,7 @@ lacks (room and device names, pages, Activity, popups, Assist, search, notificat
 | 🧭 **Sidebar pages** | Pick which pages and dashboards a role gets. Others vanish from the sidebar and can't be opened by address. Only pages you turn on are shown, so one an integration adds later starts off. |
 | 👤 **Profile page** | Hide the whole profile page and its sidebar button, or parts of it: theme, language, default dashboard, sidebar, sign out, password, tokens and more. |
 | 🎛️ **Features** | Device history and activity in popups, Search, Assist, editing tools and notifications, per role. |
+| 🧩 **Other integrations** | Commands and endpoints of integrations you installed (HACS) are off for members until a role turns them on. |
 | 🌡️ **Action limits** | Per role: a thermostat range, a maximum light brightness and a maximum volume. |
 | 👁️ **Role preview** | See exactly which devices a role gives, with See or Control, before saving. |
 | 📱 **Sign-in QR** | A one-time, 30-second QR code that signs a guest's phone browser in, no password typing. |
@@ -105,8 +106,9 @@ the integration as in step 3. Over SSH, `tools/install.sh <zip> <sha256>` does t
 checksum check, a version gate and automatic rollback (backups in `/config/access_manager_install`,
 or `ACCESS_MANAGER_HOME`); `python tools/package.py` builds the zip.
 
-Installing changes no user or role. Existing custom groups, such as a hand-made `guest-access`,
-show up as roles. **Access** then appears in the sidebar for administrators.
+Installing changes no user, and HA's own groups keep working as before. Existing custom groups,
+such as a hand-made `guest-access`, show up as roles; until you open and save one, its members
+get what a new role starts with (no pages, only view-only features, no other integrations). **Access** then appears in the sidebar for administrators.
 
 ## Using it
 
@@ -197,8 +199,12 @@ changes. **Save** in the top bar saves all of them.
   Two-step verification, Signed-in devices and Long-lived access tokens. New roles keep the page,
   Sign out, Language, Time zone and formats, and Browser and app settings. Without the page they can't sign themselves out.
 - **Features**: device popup history and activity, the dashboard header's Search, Assist and
-  editing tools, notifications, and the parts of the profile page. A section's **All** box is a square checkbox (checked,
+  editing tools, notifications, other integrations, and the parts of the profile page. A section's **All** box is a square checkbox (checked,
   empty or mixed), so it can't be confused with a single option's switch.
+- **Other integrations** (Features): integrations you installed yourself, for example from
+  HACS, that add their own commands or endpoints, such as Easy Sidebar Pro, browser_mod or
+  Alarmo. Members can only use the ones turned on here; one installed later starts off. See
+  [Other integrations](#other-integrations) below for what that does and doesn't hide.
 - **Limits** (Features): for devices the role can control, keep thermostats in a range, lights up
   to a brightness, and speakers and TVs up to a volume. A member's request past a limit is
   brought inside it before HA runs it (a REST API call past a limit is refused instead), and
@@ -301,6 +307,24 @@ item Access doesn't know (one a later HA or another panel adds) stays hidden.
   an automation targets.
 </details>
 
+### Other integrations
+
+A custom integration can register websocket commands and REST endpoints that any signed-in
+user may call, and a frontend script that every user's browser loads. For members, Access
+refuses every command and signed-in endpoint that belongs to a custom integration their role
+doesn't turn on. Home Assistant's own commands, Access's own, admins and users without a role
+are never refused here.
+
+- **What it hides:** a plugin that draws its buttons from its own server data shows nothing
+  without it. Easy Sidebar Pro draws its edit pencil only once its `subscribe` command answers,
+  so members don't get the pencil, and they can't save layouts either.
+- **What it can't hide:** the browser still loads every frontend script, so a script that draws
+  a button without asking its server can show it. Whatever that button then does through Home
+  Assistant's own commands is checked like anything else the member does (entities, pages,
+  profile parts such as the saved sidebar layout).
+- **Upgrading from 0.16 or earlier:** members lose these commands until their role turns the
+  integration on.
+
 ## Home Assistant versions
 
 Access Manager uses parts of Home Assistant that can change between releases. It's tested on the
@@ -373,6 +397,7 @@ Source, in `custom_components/access_manager/`:
 | `auth_bridge.py` | The only module touching HA's auth internals |
 | `users.py`, `access_window.py` | Users through HA's public auth API; access-window rules |
 | `registry_filter.py`, `guards.py`, `ws_patch.py` | Name filtering; pages, Activity, features; command wrapping |
+| `integration_gate.py` | Other (custom) integrations: their commands and REST endpoints per role |
 | `assist_filter.py` | Assist sees only the member's own devices |
 | `safe_template.py` | Templates a member may still render (only the card's own variables) |
 | `compat.py` | Home Assistant version check |
