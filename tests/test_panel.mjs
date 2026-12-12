@@ -638,6 +638,11 @@ const savingPages = panel.save(panel.editing);
 await new Promise(r => setTimeout(r, 0));
 if (asked) answer(true);
 await savingPages; await new Promise(r => setTimeout(r, 10));
+// The server defaults omitted flags to off, so the panel must send all six explicitly.
+for (const flag of ['history_data', 'activity_data', 'notifications', 'assist', 'search', 'edit_dashboard']) {
+  assert.equal(typeof limitCalls.find(m => m.type === 'access_manager/save_role')[flag], 'boolean', `${flag} sent`);
+}
+assert.ok(tempCalls.every(m => m.type !== 'access_manager/save_user' || typeof m.role_id === 'string'), 'role_id sent');
 const savedPages = limitCalls.find(m => m.type === 'access_manager/save_role');
 assert.deepEqual(savedPages.pages, panel.data.pages.map(page => page.url_path), 'all pages saved as a list');
 assert.ok(!savedPages.profile.includes('tokens') && !savedPages.profile.includes('theme') && savedPages.profile.includes('page'));
