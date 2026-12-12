@@ -188,7 +188,16 @@ async def main():
             wrapped = guards.install(patcher, settings)
             restore_assist = assist_filter.install(patcher)
             assert {"conversation/process", "render_template"} <= set(wrapped), wrapped
-            assert not {assist_filter.EXPOSED, assist_filter.NAMES, assist_filter.MATCHING, assist_filter.ACTIONS, assist_filter.RECOGNITION} & set(patcher.missing), patcher.missing
+            assert not {assist_filter.EXPOSED, assist_filter.NAMES, assist_filter.MATCHING, assist_filter.ACTIONS, assist_filter.RECOGNITION, assist_filter.GAZETTEER} & set(patcher.missing), patcher.missing
+            assert not patcher.missing, patcher.missing
+            # Hiding one probed symbol makes the gazetteer patch report itself.
+            from unittest import mock
+            from homeassistant.components.conversation import default_agent, gazetteer
+            for symbol in ("async_build_home", "_build_matcher"):
+                probe = CommandPatcher(hass)
+                with mock.patch.object(gazetteer, symbol, None):
+                    assert assist_filter._install_gazetteer(hass, probe, default_agent.DefaultAgent) == []
+                assert probe.missing == [assist_filter.GAZETTEER], (symbol, probe.missing)
 
             async def state_after(user, text):
                 response = await ask(hass, user, text)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.1
+
+- **Assist now reports a missing fallback matcher.** If a Home Assistant update changes the part
+  of Assist that guesses at sentences it cannot parse, Access Manager used to skip its filter
+  without saying so, and that guess could use every exposed name for members. It now logs a
+  warning and lists *Assist fallback matching* in the Repairs notice about untested versions.
+
 ## 0.18.0
 
 - **Several logins, one person.** Home Assistant links a person to only one user, so someone with
