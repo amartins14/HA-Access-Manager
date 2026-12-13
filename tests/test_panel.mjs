@@ -825,3 +825,24 @@ console.log('Panel: "?" help, no browser tooltips or native controls, two-column
   panel.editingUser = null;
   console.log('Panel: several logins as one person, shared people');
 }
+
+// Users in no group: labelled, listed with a notice, and never given HA Default by saving without a role.
+{
+  panel.editingUser = null;
+  panel.tab = 'users';
+  panel.data.users = [...panel.data.users, {id: 'u9', name: 'Ungrouped', role: 'none', admin: false, enabled: true, status: 'active', username: 'ung'}];
+  panel.render();
+  const shownText = texts(panel.shadowRoot);
+  assert.ok(shownText.includes('No group – no access'), 'the badge names the state');
+  assert.ok(shownText.includes('Assign a role'), 'the notice offers to assign a role');
+  panel.editUser(panel.data.users.find(user => user.id === 'u9'));
+  assert.equal(panel.editingUser.role, '', 'the editor does not preselect HA Default');
+  assert.equal(panel.editingUser.noGroup, true);
+  const calls = [];
+  panel._hass = {callWS: async msg => { calls.push(msg.type); return {}; }};
+  await panel.saveUser(panel.editingUser);
+  assert.ok(!calls.includes('access_manager/save_user'), 'no save without picking a role');
+  panel.data.users = panel.data.users.filter(user => user.id !== 'u9');
+  panel.editingUser = null;
+  console.log('Panel: users in no group');
+}

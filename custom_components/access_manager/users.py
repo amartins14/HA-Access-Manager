@@ -418,7 +418,7 @@ class UserManager:
 
     # Local network only, by role --------------------------------------------------------------
     def role_requires_local(self, role_id):
-        if self.settings is None or not role_id or role_id.startswith(SYSTEM_PREFIX) or role_id == "mixed":
+        if self.settings is None or not role_id or role_id.startswith(SYSTEM_PREFIX) or role_id in ("mixed", "none"):
             return False
         return self.settings.get(role_id)["local_only"]
 

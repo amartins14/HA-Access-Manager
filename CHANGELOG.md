@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.1
+
+- **Users in no group show as “No group – no access”.** A user who belongs to no group (and isn't an
+  administrator) was listed as *HA Default*, as if they had full access. Home Assistant gives them
+  no entities, so the Users tab now says so, lists them in a notice with an **Assign a role**
+  button, and their editor starts with no role picked instead of HA Default.
+
 ## 0.18.0
 
 - **Several logins, one person.** Home Assistant links a person to only one user, so someone with
