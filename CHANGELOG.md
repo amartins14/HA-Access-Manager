@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.20.0
+
+- **Actions are an allow list for members.** Home Assistant only checks permissions in entity
+  actions (a light, a lock, a to-do list) and in admin-only ones. Any member could call every
+  other action directly: a `shell_command`, a `rest_command`, a `notify` service. For members,
+  those are now refused, including ones an integration adds later. Allowed besides entity
+  actions:
+  - a script's own action and `scene.apply` or `scene.create`, with Control of the script or the
+    entities they set;
+  - `homeassistant.turn_on`, `turn_off`, `toggle` and `update_entity`, which check permissions
+    themselves;
+  - dismissing notifications, when the role shows them;
+  - actions of another integration the role turns fully **On** (Show only doesn't run actions).
+- **Upgrading:** a dashboard button that runs such an action for a member stops working. Put the
+  action in a script and give the role Control of the script, or turn the integration On.
+
 ## 0.19.1
 
 Security fixes, from a review of the whole codebase. Upgrade if you have members.

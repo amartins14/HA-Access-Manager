@@ -13,7 +13,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.19.1-18BCF2?style=for-the-badge" alt="Version 0.19.1">
+  <img src="https://img.shields.io/badge/version-0.20.0-18BCF2?style=for-the-badge" alt="Version 0.20.0">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
   <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -339,6 +339,7 @@ refuses every command and signed-in endpoint that belongs to a custom integratio
 doesn't turn on. Home Assistant's own commands, Access's own, admins and users without a role
 are never refused here.
 
+- **On** also lets members run the integration's own actions that target no entity.
 - **Show only** allows the integration's commands whose action is named like a read
   (`subscribe`, `get`, `list`, `info`, `status`, `fetch`, `load`, `read`, `view`, `search`,
   `config`) and GET requests to its endpoints; anything else is refused. Native buttons that a
@@ -369,10 +370,15 @@ off. If HA's auth storage itself changed, setup stops instead, and existing role
   *Administrator* off there moves the user to HA's Users group; Access notices and puts their
   role back (also at start-up, if it happened while Access was off), and History says so.
   Change roles in Access.
-- Actions that don't target an entity aren't covered by entity permissions: a member can still
-  call, say, a `shell_command` or `notify` action directly. Access closes the ones that set
-  entities anyway (`scene.apply`, `scene.create`, a script's own action); keep anything
-  sensitive behind a script or entity the role doesn't control.
+- Actions are an allow list for members. Home Assistant checks permissions in entity actions
+  (`light.turn_on` refuses lights they can't control) and refuses admin-only actions itself.
+  Any other action is refused for members: `shell_command`, `rest_command`, `notify`, and any
+  such action an integration adds later. The exceptions are a script's own action and
+  `scene.apply` or `scene.create`, which need Control of the script or of every entity they
+  set; `homeassistant.turn_on`, `turn_off`, `toggle` and `update_entity`, which check
+  permissions themselves; dismissing notifications, when the role shows them; and actions of
+  another integration the role turns fully **On**. To let members run something else, put it in a
+  script and give the role Control of that script.
 - HA lets any user render templates and test conditions, which read every entity's state. Access
   refuses these for users with a role, so a dashboard card that uses a template (such as a
   markdown card with `{{ }}`) shows an error for them instead of revealing hidden devices.

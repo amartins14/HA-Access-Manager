@@ -24,14 +24,23 @@ for every command, HA's own and other integrations' alike:
 - `lovelace/config` of a dashboard the role doesn't get is refused.
 - Floor and label lists keep only what the member's own rooms, devices and entities use;
   category lists are empty.
-- Actions (`call_service` and REST `/api/services/...`) that set entities without targeting
-  them, which HA doesn't check: `scene.apply` and `scene.create` need Control of every entity
-  they set (and read of those they snapshot), and a script's own action (`script.<name>`)
-  needs Control of the script, as `script.turn_on` does.
+- Actions (`call_service` and REST `/api/services/...`) are an allow list for members. HA checks
+  permissions only in entity actions (`light.turn_on`, `todo.add_item`...: it refuses targets
+  the user can't control) and in admin-only actions. Every other action is refused for members
+  unless it is one of these:
+  - `scene.apply` and `scene.create`, with Control of every entity they set (read of those
+    they snapshot), and a script's own action (`script.<name>`), with Control of the script;
+  - SAFE_ACTIONS, which check permissions themselves (`homeassistant.turn_on`...);
+  - dismissing notifications, when the role shows notifications;
+  - the shopping list's old actions, with Control of its to-do list;
+  - an action of another (custom) integration the role turns fully On.
+  So `shell_command`, `rest_command`, `notify`, `tts.speak`-style broadcasts and the like are
+  refused, and so is any non-entity action a later HA or integration adds.
 
 Commands with their own per-entity handling (SKIP) keep it: HA filters states and checks
 service calls itself, and guards.py narrows Activity and Search instead of refusing them.
 """
+import functools
 import json
 import logging
 
@@ -61,6 +70,41 @@ ENERGY_PAGE = "energy"
 CALL_SERVICE = "call_service"
 SERVICES_ROUTE = "/api/services/"
 SCRIPT_SERVICES = frozenset({"turn_on", "turn_off", "toggle", "reload"})  # Entity actions, or admin-only.
+# Actions that aren't entity actions but check the caller's permissions on what they touch.
+SAFE_ACTIONS = frozenset({("homeassistant", "turn_on"), ("homeassistant", "turn_off"),
+                          ("homeassistant", "toggle"), ("homeassistant", "update_entity")})
+NOTIFICATION_ACTIONS = frozenset({("persistent_notification", "dismiss"), ("persistent_notification", "dismiss_all")})
+ENTITY, ADMIN, OTHER = "entity", "admin", "other"
+
+
+def action_kind(hass, domain, service):
+    """ENTITY when HA checks the caller's permissions on its targets, ADMIN when HA refuses
+    non-admins, OTHER for any other action, None when there's no such action."""
+    from homeassistant.helpers import service as service_helper
+    registry = getattr(hass.services, "_services", None)
+    found = registry.get(str(domain).lower(), {}).get(str(service).lower()) if isinstance(registry, dict) else None
+    if found is None:
+        return None
+    entity_calls = {getattr(service_helper, name, None) for name in ("entity_service_call", "batched_entity_service_call")}
+    admin = getattr(service_helper, "_async_admin_handler", None)
+    target = getattr(getattr(found, "job", None), "target", None)
+    for _ in range(10):
+        if not isinstance(target, functools.partial):
+            break
+        if target.func in entity_calls - {None}:
+            return ENTITY
+        if admin is not None and target.func is admin:
+            return ADMIN
+        target = target.func
+    return OTHER
+
+
+def custom_integration(hass, domain):
+    try:
+        from homeassistant.loader import async_get_loaded_integration
+        return not async_get_loaded_integration(hass, domain).is_built_in
+    except Exception:  # noqa: BLE001  Not loaded: not one a role can turn on.
+        return False
 # Lists filtered per member (wrapped at setup). One HA hadn't registered then is refused instead.
 FLOORS, LABELS, CATEGORIES = "config/floor_registry/list", "config/label_registry/list", "config/category_registry/list"
 STATISTIC_IDS, STATISTICS_METADATA = "recorder/list_statistic_ids", "recorder/get_statistics_metadata"
@@ -123,7 +167,23 @@ class CoreGate:
                 any(not check(entity_id, "read") for entity_id in snapshot)
         if domain == "script" and isinstance(service, str) and service not in SCRIPT_SERVICES:
             return not check(f"script.{service}", "control")
-        return False
+        if self.settings.for_user(user) is None:  # Not a member: the allow list is for roles.
+            return False
+        kind = action_kind(self.hass, domain, service)
+        if kind != OTHER or (domain, service) in SAFE_ACTIONS:
+            return False
+        if (domain, service) in NOTIFICATION_ACTIONS:
+            return not self.settings.allows(user, "notifications")
+        if domain == "shopping_list":
+            return not self._controls_shopping_list(user, "control")
+        if custom_integration(self.hass, domain) and self.settings.allows_integration(user, domain):
+            return False
+        return True
+
+    def _controls_shopping_list(self, user, level):
+        lists = [entry.entity_id for entry in er.async_get(self.hass).entities.values()
+                 if entry.platform == "shopping_list" and entry.domain == "todo"]
+        return any(user.permissions.check_entity(entity_id, level) for entity_id in lists)
 
     def _refuses(self, user, command, msg):
         if command == CALL_SERVICE:
@@ -145,10 +205,7 @@ class CoreGate:
                 for key in STATISTIC_KEYS for statistic_id in _ids(msg.get(key))):
             return True
         if command.startswith(SHOPPING):
-            lists = [entry.entity_id for entry in er.async_get(self.hass).entities.values()
-                     if entry.platform == "shopping_list" and entry.domain == "todo"]
-            level = "read" if command in SHOPPING_READS else "control"
-            return not any(check(entity_id, level) for entity_id in lists)
+            return not self._controls_shopping_list(user, "read" if command in SHOPPING_READS else "control")
         if command == LOVELACE_CONFIG:
             return not self.settings.allows_dashboard(user, msg.get("url_path"))
         return False
@@ -205,11 +262,13 @@ class CoreGate:
             async def guarded(request):
                 match = getattr(request, "match_info", {}) or {}
                 user = request.get("hass_user")
-                if match.get("domain") in ("scene", "script") and user is not None and not user.is_admin:
-                    try:
-                        data = await request.json() if getattr(request, "body_exists", True) else {}
-                    except ValueError:
-                        data = {}
+                if user is not None and not user.is_admin and is_restricted(user):
+                    data = {}
+                    if match.get("domain") == "scene":
+                        try:
+                            data = await request.json() if getattr(request, "body_exists", True) else {}
+                        except ValueError:
+                            data = {}
                     if gate.refuses_action(user, match.get("domain"), match.get("service"), data):
                         return web.json_response({"message": NOT_ALLOWED}, status=403)
                 return await handler(request)

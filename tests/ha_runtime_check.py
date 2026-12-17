@@ -1284,6 +1284,48 @@ async def check_core_gate(hass, bridge, admin, settings, living_room, bedroom):
     await bridge.save_role(role_id, "Core role", {"living_room": "control"}, {})
     assert ok(scene("apply", entities={living_room: "on"})) and refused(scene("apply", entities=[living_room, bedroom]))
     await bridge.save_role(role_id, "Core role", {"living_room": "read"}, {})
+    # Actions are an allow list for members: entity actions and admin actions go to HA's own
+    # checks; any other action is refused unless it's on the short safe list or a custom
+    # integration the role turns on.
+    import functools
+    from homeassistant.helpers import service as service_helper
+    from custom_components.access_manager import core_gate
+    async def nothing(call):
+        return None
+    hass.services.async_register("shell_command", "open_gate", nothing)
+    hass.services.async_register("fake_lights", "turn_on", functools.partial(service_helper.entity_service_call, hass, {}, "x"))
+    service_helper.async_register_admin_service(hass, "fake_admin", "wipe", nothing)
+    for domain, service in (("homeassistant", "turn_on"), ("persistent_notification", "dismiss"), ("my_custom", "do"),
+                            ("shopping_list", "add_item")):
+        if not hass.services.has_service(domain, service):
+            hass.services.async_register(domain, service, nothing)
+    assert core_gate.action_kind(hass, "fake_lights", "turn_on") == core_gate.ENTITY
+    assert core_gate.action_kind(hass, "fake_admin", "wipe") == core_gate.ADMIN
+    assert core_gate.action_kind(hass, "shell_command", "open_gate") == core_gate.OTHER
+    assert core_gate.action_kind(hass, "nope", "nothing") is None
+    act = lambda domain, service, **data: member("call_service", domain=domain, service=service, service_data=data)
+    assert refused(act("shell_command", "open_gate")), "a targetless action"
+    assert ok(boss("call_service", domain="shell_command", service="open_gate", service_data={}))
+    assert ok(act("fake_lights", "turn_on")) and ok(act("fake_admin", "wipe")), "HA checks these itself"
+    assert ok(act("homeassistant", "turn_on")) and ok(act("nope", "nothing"))
+    await settings.set(role_id, ["home", "lovelace"], False)
+    assert refused(act("persistent_notification", "dismiss")), "notifications off"
+    await settings.set(role_id, ["home", "lovelace"], True)
+    assert ok(act("persistent_notification", "dismiss"))
+    assert refused(act("shopping_list", "add_item", name="milk"))
+    real_custom = core_gate.custom_integration
+    core_gate.custom_integration = lambda hass_, domain: domain == "my_custom"
+    try:
+        assert refused(act("my_custom", "do")), "off for the role"
+        await settings.set(role_id, ["home", "lovelace"], True, integrations_read=["my_custom"])
+        assert refused(act("my_custom", "do")), "Show only doesn't run actions"
+        await settings.set(role_id, ["home", "lovelace"], True, integrations=["my_custom"])
+        assert ok(act("my_custom", "do"))
+    finally:
+        core_gate.custom_integration = real_custom
+    await settings.set(role_id, ["home", "lovelace"], True)
+    for domain, service in (("shell_command", "open_gate"), ("fake_lights", "turn_on"), ("fake_admin", "wipe"), ("my_custom", "do")):
+        hass.services.async_remove(domain, service)
     # Commands Access already handles keep their own handling.
     assert not gate.core.refuses(member_user, {"type": "subscribe_entities", "entity_ids": [bedroom]}), "HA filters these"
     assert not gate.core.refuses(member_user, {"type": "logbook/get_events", "entity_ids": [bedroom]}), "guards.py narrows these"
@@ -1671,7 +1713,7 @@ async def main():
             assert (await rest("/api/events", guest)).status == 200, "events route restored"
             await check_uninstall(hass, bridge, admin)  # Last: it removes every role.
             print("HA runtime: auth store, registries, registry-list filtering, pages, Activity, notifications, "
-                  "REST, live edits, admin guard, reload, users (CRUD, access windows, temporary passwords), several users as one person, version warning, device and entity exceptions, new-device notices, role local-only, default role, password migration, action limits, preview, extend, sign-in codes, other integrations, HA's unchecked commands, Administrator switch, diagnostics, storage versions, uninstall passed")
+                  "REST, live edits, admin guard, reload, users (CRUD, access windows, temporary passwords), several users as one person, version warning, device and entity exceptions, new-device notices, role local-only, default role, password migration, action limits, preview, extend, sign-in codes, other integrations, HA's unchecked commands, actions allow list, Administrator switch, diagnostics, storage versions, uninstall passed")
         finally:
             await hass.async_stop(force=True)
 
