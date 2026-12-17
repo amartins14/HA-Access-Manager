@@ -1160,6 +1160,153 @@ async def check_storage_versions(hass):
     await newer.async_remove()
 
 
+async def check_core_gate(hass, bridge, admin, settings, living_room, bedroom):
+    """HA's own commands that name an entity, device or statistic without checking permissions
+    (camera streams, to-do lists, statistics, Repairs, dashboards, registry lookups): refused for
+    members unless their role reads it; lists of floors, labels and statistics filtered.
+    Through HA's real websocket connection, so the dispatch hook is what's tested."""
+    import logging
+    from homeassistant.components.websocket_api.connection import ActiveConnection
+    from homeassistant.components.config import floor_registry as ws_floors, label_registry as ws_labels
+    from homeassistant.helpers import floor_registry as fr, label_registry as lr
+    from custom_components.access_manager.core_gate import CoreGate
+    from custom_components.access_manager.integration_gate import IntegrationGate
+
+    def core(name, reply=None, raw=False):
+        def handler(hass_, connection, msg):
+            if raw:  # As recorder does: a prebuilt message.
+                connection.send_message(json_bytes({"id": msg["id"], "type": "result", "success": True, "result": reply}))
+            else:
+                connection.send_result(msg["id"], reply if reply is not None else {"by": name})
+        handler.__module__ = f"homeassistant.components.{name.split('/')[0]}"
+        return handler
+
+    handlers = hass.data.setdefault("websocket_api", {})
+    anything = lambda msg: msg  # Stand-ins take whatever HA's real command would.
+    stand_ins = {command: (core(command), anything) for command in (
+        "camera/stream", "camera/webrtc/offer", "todo/item/list", "todo/item/move", "recorder/statistics_during_period",
+        "repairs/list_issues", "repairs/ignore_issue", "lovelace/config", "config/entity_registry/get",
+        "config/device_registry/list_linked_devices", "shopping_list/items", "weather/subscribe_forecast",
+        "call_service")}
+    stand_ins["recorder/list_statistic_ids"] = (core("recorder/list_statistic_ids", [
+        {"statistic_id": living_room}, {"statistic_id": bedroom}, {"statistic_id": "opower:import"}], raw=True), anything)
+    saved = {command: handlers.get(command) for command in stand_ins}
+    handlers.update(stand_ins)
+    for registry in (fr, lr):
+        if registry.DATA_REGISTRY not in hass.data:
+            await registry.async_load(hass)
+    for handler in (ws_floors.websocket_list_floors, ws_labels.websocket_list_labels):
+        websocket_api.async_register_command(hass, handler)
+
+    floors, labels = fr.async_get(hass), lr.async_get(hass)
+    ground, attic = floors.async_create("Ground"), floors.async_create("Attic")
+    areas = ar.async_get(hass)
+    areas.async_update("living_room", floor_id=ground.floor_id)
+    areas.async_update("bedroom", floor_id=attic.floor_id)
+    shown, secret = labels.async_create("Shown"), labels.async_create("Secret")
+    entities = er.async_get(hass)
+    entities.async_update_entity(living_room, labels={shown.label_id})
+    entities.async_update_entity(bedroom, labels={secret.label_id})
+    devices = {entity_id: entities.async_get(entity_id).device_id for entity_id in (living_room, bedroom)}
+
+    member_user = await hass.auth.async_create_user("Core guest", group_ids=[FULL_ACCESS])
+    role_id = await bridge.save_role(None, "Core role", {"living_room": "read"}, {})
+    await bridge.assign(member_user.id, role_id)
+    await settings.set(role_id, ["home"], True)
+
+    patcher = CommandPatcher(hass)
+    gate = IntegrationGate(hass, settings)
+    gate.core = CoreGate(hass, settings)
+    assert set(gate.core.install(patcher)) == {"config/floor_registry/list", "config/label_registry/list",
+                                                "recorder/list_statistic_ids"}, gate.core.filtered
+    restore = gate.install(patcher)
+
+    code = ActiveConnection.__init__.__code__
+    parameters = set(code.co_varnames[:code.co_argcount + code.co_kwonlyargcount])
+    def connect(user):
+        sent = []
+        kwargs = {"logger": logging.getLogger("test"), "hass": hass, "send_message": sent.append,
+                  "user": user, "refresh_token": None, "remote": None}
+        connection = ActiveConnection(**{key: value for key, value in kwargs.items() if key in parameters})
+        counter = iter(range(1, 1000))
+        def ask(command, **fields):
+            sent.clear()
+            connection.async_handle({"id": next(counter), "type": command, **fields})
+            (reply,) = sent
+            return json.loads(reply) if isinstance(reply, (bytes, str)) else reply
+        return ask
+
+    member, boss = connect(member_user), connect(admin)
+    ok = lambda reply: reply["success"]
+    refused = lambda reply: not reply["success"] and reply["error"]["code"] == "unauthorized"
+    for command in ("camera/stream", "camera/webrtc/offer", "todo/item/list", "weather/subscribe_forecast",
+                    "config/entity_registry/get"):
+        assert refused(member(command, entity_id=bedroom)), command
+        assert ok(member(command, entity_id=living_room)), (command, member(command, entity_id=living_room),
+                                                            member_user.permissions.check_entity(living_room, "read"), [g.id for g in member_user.groups])
+        assert ok(boss(command, entity_id=bedroom)), command
+    assert refused(member("config/entity_registry/get", entity_ids=[living_room, bedroom]))
+    assert refused(member("todo/item/move", entity_id=living_room, uid="x")), "See isn't enough to change a list"
+    assert refused(member("config/device_registry/list_linked_devices", device_id=devices[bedroom]))
+    assert ok(member("config/device_registry/list_linked_devices", device_id=devices[living_room]))
+    # Statistics: an entity's need read; the others need the Energy page.
+    assert refused(member("recorder/statistics_during_period", statistic_ids=[bedroom], start_time="x", period="hour"))
+    assert ok(member("recorder/statistics_during_period", statistic_ids=[living_room], start_time="x", period="hour"))
+    assert refused(member("recorder/statistics_during_period", statistic_ids=["opower:import"], start_time="x", period="hour"))
+    assert [item["statistic_id"] for item in member("recorder/list_statistic_ids")["result"]] == [living_room]
+    assert len(boss("recorder/list_statistic_ids")["result"]) == 3
+    await settings.set(role_id, ["home", "energy"], True)
+    assert ok(member("recorder/statistics_during_period", statistic_ids=["opower:import"], start_time="x", period="hour"))
+    assert [item["statistic_id"] for item in member("recorder/list_statistic_ids")["result"]] == [living_room, "opower:import"]
+    # Repairs: refused (they name devices, rooms and users); admins keep them.
+    assert refused(member("repairs/list_issues")) and refused(member("repairs/ignore_issue", domain="x", issue_id="y", ignore=True))
+    assert ok(boss("repairs/list_issues"))
+    # Dashboards: only the role's pages.
+    assert refused(member("lovelace/config")) and refused(member("lovelace/config", url_path="admin-dashboard"))
+    await settings.set(role_id, ["home", "lovelace"], True)
+    assert ok(member("lovelace/config")) and refused(member("lovelace/config", url_path="admin-dashboard"))
+    # Shopping list: follows its to-do entity (none here).
+    assert refused(member("shopping_list/items")) and ok(boss("shopping_list/items"))
+    # Floors and labels: only those of what they can see.
+    assert [f["floor_id"] for f in member("config/floor_registry/list")["result"]] == [ground.floor_id]
+    assert {ground.floor_id, attic.floor_id} <= {f["floor_id"] for f in boss("config/floor_registry/list")["result"]}
+    assert [label["label_id"] for label in member("config/label_registry/list")["result"]] == [shown.label_id]
+    # Actions HA doesn't check: scene.apply/create set any entity, a script's own action runs it.
+    scene = lambda service, **data: member("call_service", domain="scene", service=service, service_data=data)
+    assert refused(scene("apply", entities={bedroom: "on"})), "scene.apply on a hidden entity"
+    assert refused(scene("apply", entities={living_room: "on"})), "See isn't enough to set it"
+    assert refused(scene("create", scene_id="x", snapshot_entities=[bedroom]))
+    assert ok(scene("create", scene_id="x", snapshot_entities=[living_room]))
+    assert refused(member("call_service", domain="script", service="open_garage", service_data={}))
+    assert ok(member("call_service", domain="script", service="turn_on", service_data={})), "HA checks its target"
+    assert ok(member("call_service", domain="light", service="turn_on", service_data={}))
+    assert ok(boss("call_service", domain="scene", service="apply", service_data={"entities": {bedroom: "on"}}))
+    await bridge.save_role(role_id, "Core role", {"living_room": "control"}, {})
+    assert ok(scene("apply", entities={living_room: "on"})) and refused(scene("apply", entities=[living_room, bedroom]))
+    await bridge.save_role(role_id, "Core role", {"living_room": "read"}, {})
+    # Commands Access already handles keep their own handling.
+    assert not gate.core.refuses(member_user, {"type": "subscribe_entities", "entity_ids": [bedroom]}), "HA filters these"
+    assert not gate.core.refuses(member_user, {"type": "logbook/get_events", "entity_ids": [bedroom]}), "guards.py narrows these"
+    # A filtered list HA registers only later can't be filtered: refused rather than leaked.
+    late = CoreGate(hass, settings)
+    assert late.refuses(member_user, {"type": "config/category_registry/list", "scope": "x"})
+    assert not late.refuses(admin, {"type": "config/category_registry/list", "scope": "x"})
+
+    restore()
+    patcher.restore()
+    assert ok(member("camera/stream", entity_id=bedroom)), "dispatch hook not removed"
+    for command, original in saved.items():
+        if original is None:
+            handlers.pop(command, None)
+        else:
+            handlers[command] = original
+    await hass.auth.async_remove_user(member_user)
+    await bridge.delete_role(role_id)
+    await settings.remove(role_id)
+    entities.async_update_entity(living_room, labels=set())
+    entities.async_update_entity(bedroom, labels=set())
+
+
 async def main():
     with TemporaryDirectory() as directory:
         hass = HomeAssistant(directory)
@@ -1514,6 +1661,7 @@ async def main():
             await check_limits(hass, bridge, admin, living_room)
             await check_sign_in(hass, bridge, admin)
             await check_integration_gate(hass, bridge, admin, settings)
+            await check_core_gate(hass, bridge, admin, settings, living_room, bedroom)
             await check_admin_toggle(hass, bridge, admin)
             await check_diagnostics(hass, bridge, admin, settings)
             await check_storage_versions(hass)
@@ -1523,7 +1671,7 @@ async def main():
             assert (await rest("/api/events", guest)).status == 200, "events route restored"
             await check_uninstall(hass, bridge, admin)  # Last: it removes every role.
             print("HA runtime: auth store, registries, registry-list filtering, pages, Activity, notifications, "
-                  "REST, live edits, admin guard, reload, users (CRUD, access windows, temporary passwords), several users as one person, version warning, device and entity exceptions, new-device notices, role local-only, default role, password migration, action limits, preview, extend, sign-in codes, other integrations, Administrator switch, diagnostics, storage versions, uninstall passed")
+                  "REST, live edits, admin guard, reload, users (CRUD, access windows, temporary passwords), several users as one person, version warning, device and entity exceptions, new-device notices, role local-only, default role, password migration, action limits, preview, extend, sign-in codes, other integrations, HA's unchecked commands, Administrator switch, diagnostics, storage versions, uninstall passed")
         finally:
             await hass.async_stop(force=True)
 

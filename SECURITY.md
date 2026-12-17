@@ -21,7 +21,11 @@ Settings → System → Repairs.
 - Visibility and control come from Home Assistant's own permission engine: each role is an HA group
   with an explicit list of entities. Turning Access Manager off never unlocks anyone.
 - On top of that it filters what HA doesn't: registry lists, search, Activity, history, pages,
-  notifications, templates and target lookups for restricted users.
+  notifications, templates and target lookups for restricted users, and any command that names an
+  entity, device or statistic they can't read (camera streams, to-do lists, statistics, Repairs,
+  dashboards), and actions that set entities without targeting them (`scene.apply`, `scene.create`).
+- Actions that target no entity at all (a `shell_command`, say) are still open to every user, as
+  in Home Assistant itself.
 - It relies on parts of Home Assistant that aren't a public API (the auth group store, the
   websocket command table, some HTTP routes). It refuses to start if the auth store changes, and
   reports anything it couldn't find, but a new Home Assistant release can change behaviour before an
