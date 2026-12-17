@@ -197,6 +197,13 @@ class RoleSettings:
             return False
         return settings["pages"] is None or url_path in settings["pages"]
 
+    def allows_dashboard(self, user, url_path):
+        """Whether the user may read a dashboard's configuration (lovelace/config): only one of
+        the role's pages. None is the default dashboard; admin-only dashboards are never a page."""
+        if self.for_user(user) is None:
+            return True
+        return isinstance(url_path, (str, type(None))) and self.allows_page(user, url_path or "lovelace")
+
     def popup_access(self, user):
         """What device popups and the dashboard menu may show this user; None = HA's default."""
         settings = self.for_user(user)

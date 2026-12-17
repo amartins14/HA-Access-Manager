@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.19.1
+
+Security fixes, from a review of the whole codebase. Upgrade if you have members.
+
+- **Commands that skipped Home Assistant's permission checks.** A member could call some of
+  Home Assistant's own commands directly and get past their role: a live stream of any camera
+  (`camera/stream`, `camera/webrtc/*`), any to-do or shopping list (read and reorder), any
+  sensor's long-term statistics, every Repairs item with its details (Access's own name devices,
+  rooms and users) and dismiss them, the configuration of dashboards their role doesn't get, and
+  registry lookups and floor and label names for what they can't see. For members, any command
+  that names an entity they can't read or a device they can't see is now refused, including
+  commands a later Home Assistant adds. Statistics follow the same rule (the ones that belong to
+  no entity need the Energy page), Repairs are refused, dashboards follow the role's pages, and
+  floor and label lists only show what members can see.
+- **Actions that set entities without targeting them.** `scene.apply` and `scene.create` let a
+  member set any entity (unlock a door, say), because Home Assistant only checks an action's
+  target. They now need Control of every entity they set. A script's own action
+  (`script.<name>`) needs Control of the script, like `script.turn_on`.
+
 ## 0.19.0
 
 - **Remove Access Manager cleanly.** Home Assistant has no screen for roles, so removing the

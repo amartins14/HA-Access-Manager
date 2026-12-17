@@ -143,6 +143,7 @@ class IntegrationGate:
         self._routes = []  # (route, original handler)
         self._original = None
         self._unsub = None
+        self.core = None  # CoreGate (core_gate.py): HA's own commands that name an entity, for members.
 
     def owner(self, command, handler):
         cached = self._owners.get(command)
@@ -196,7 +197,8 @@ class IntegrationGate:
 
             @functools.wraps(original)
             def async_handle(connection, msg):
-                if type(msg) is dict and gate.refuses_command(connection.user, msg.get("type"), connection.handlers):
+                if type(msg) is dict and (gate.refuses_command(connection.user, msg.get("type"), connection.handlers)
+                                          or (gate.core is not None and gate.core.refuses(connection.user, msg))):
                     msg_id = msg.get("id")
                     if type(msg_id) is int and msg_id > connection.last_id:
                         connection.send_message(websocket_api.error_message(

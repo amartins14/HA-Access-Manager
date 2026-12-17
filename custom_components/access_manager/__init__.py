@@ -27,6 +27,7 @@ from .const import DOMAIN, PANEL_URL, VERSION
 from . import assist_filter, guards, limit_guard, registry_filter, uninstall
 from .migrations import MigrationError
 from .integration_gate import IntegrationGate
+from .core_gate import CoreGate
 from .history import HistoryLog, describe_belongs, describe_role_change, describe_user_change
 from .limits import clean_limits
 from .sign_in import PATH as SIGN_IN_PATH, OPEN_SECONDS, SignInCodes, SignInView, eligible
@@ -117,6 +118,9 @@ async def async_setup_entry(hass, entry):
     entry.async_on_unload(assist_filter.install(patcher))
     # Other (custom) integrations' commands and REST endpoints: an allow list per role.
     gate = IntegrationGate(hass, settings)
+    # HA's own commands that name an entity, device or statistic, in the same dispatch hook.
+    gate.core = CoreGate(hass, settings)
+    gate.core.install(patcher)
     entry.async_on_unload(gate.install(patcher))
     hass.data[f"{DOMAIN}_gate"] = gate
     _report_compatibility(hass, compat.check(HA_VERSION, patcher.missing))

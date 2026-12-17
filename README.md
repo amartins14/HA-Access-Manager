@@ -13,7 +13,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.19.0-18BCF2?style=for-the-badge" alt="Version 0.19.0">
+  <img src="https://img.shields.io/badge/version-0.19.1-18BCF2?style=for-the-badge" alt="Version 0.19.1">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
   <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -297,6 +297,13 @@ the room HA shows it in.
   and users without a role.
 - **Activity:** HA's logbook doesn't check permissions. For users with a role, Access limits every
   Activity request to entities they can read; the REST logbook is refused for them.
+- **Everything else that names an entity:** Home Assistant doesn't check permissions in some of
+  its own commands. For members, any command that names an entity they can't read (a camera
+  stream, a to-do list, a weather forecast, a registry lookup), or a device they can't see, is
+  refused, including commands a later HA adds; reordering a to-do list needs Control. A
+  sensor's statistics need read, and statistics that belong to no entity need the Energy page.
+  Repairs items (which name devices, rooms and users) are refused, a dashboard's configuration
+  is only sent for the role's pages, and floor and label lists only hold what members can see.
 - **Admin-only pages** (add-ons like File editor or Terminal, admin-only dashboards, Access itself)
   aren't listed: HA never shows them to non-admins, and add-ons refuse non-admins themselves.
 </details>
@@ -362,7 +369,10 @@ off. If HA's auth storage itself changed, setup stops instead, and existing role
   *Administrator* off there moves the user to HA's Users group; Access notices and puts their
   role back (also at start-up, if it happened while Access was off), and History says so.
   Change roles in Access.
-- A few integration actions that don't target an entity aren't covered by entity permissions.
+- Actions that don't target an entity aren't covered by entity permissions: a member can still
+  call, say, a `shell_command` or `notify` action directly. Access closes the ones that set
+  entities anyway (`scene.apply`, `scene.create`, a script's own action); keep anything
+  sensitive behind a script or entity the role doesn't control.
 - HA lets any user render templates and test conditions, which read every entity's state. Access
   refuses these for users with a role, so a dashboard card that uses a template (such as a
   markdown card with `{{ }}`) shows an error for them instead of revealing hidden devices.
@@ -434,6 +444,7 @@ Source, in `custom_components/access_manager/`:
 | `users.py`, `access_window.py` | Users through HA's public auth API; access-window rules |
 | `registry_filter.py`, `guards.py`, `ws_patch.py` | Name filtering; pages, Activity, features; command wrapping |
 | `integration_gate.py` | Other (custom) integrations: their commands and REST endpoints per role |
+| `core_gate.py` | HA's own commands that name an entity, device or statistic without checking permissions |
 | `assist_filter.py` | Assist sees only the member's own devices |
 | `safe_template.py` | Templates a member may still render (only the card's own variables) |
 | `compat.py` | Home Assistant version check |
