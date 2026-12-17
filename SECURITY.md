@@ -24,8 +24,9 @@ Settings → System → Repairs.
   notifications, templates and target lookups for restricted users, and any command that names an
   entity, device or statistic they can't read (camera streams, to-do lists, statistics, Repairs,
   dashboards), and actions that set entities without targeting them (`scene.apply`, `scene.create`).
-- Actions that target no entity at all (a `shell_command`, say) are still open to every user, as
-  in Home Assistant itself.
+- Actions are an allow list for members: entity actions (checked by Home Assistant), scripts
+  and scenes they control, and a short list of actions that check permissions themselves. Any
+  other action, such as a `shell_command`, is refused for them.
 - It relies on parts of Home Assistant that aren't a public API (the auth group store, the
   websocket command table, some HTTP routes). It refuses to start if the auth store changes, and
   reports anything it couldn't find, but a new Home Assistant release can change behaviour before an
