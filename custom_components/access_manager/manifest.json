@@ -8,6 +8,7 @@
     "history",
     "intent",
     "logbook",
+    "lovelace",
     "media_source",
     "persistent_notification",
     "person",
