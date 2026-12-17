@@ -719,6 +719,32 @@ panel.editing = null;
 panel.data.integrations = [];
 console.log('Panel: other integrations are an allow list per role');
 
+// Allowed actions: suggestions from the role's dashboards (never on until ticked), saved by name.
+panel.data.actions = [{action: 'notify.mobile_app_door', dashboards: ['lovelace'], missing: false},
+  {action: 'shell_command.gate', dashboards: ['kids-dash'], missing: false},
+  {action: 'rest_command.old', dashboards: [], missing: true}];
+panel.data.all_actions = ['notify.mobile_app_door', 'rest_command.ping', 'shell_command.gate'];
+panel.edit({...panel.data.roles[0], pages: ['lovelace'], actions: ['rest_command.old']});
+panel.editing.tab = 'features';
+panel.render();
+{
+  const shown = texts(panel.shadowRoot);
+  assert.ok(shown.includes('Allowed actions') && shown.includes('notify.mobile_app_door'), 'an action on the role’s dashboard is suggested');
+  assert.ok(!shown.includes('shell_command.gate'), 'not one only on a page the role doesn’t get');
+  assert.ok(shown.includes('Not available right now'), 'an allowed one that is gone still shows');
+  assert.ok(!panel.editing.actions.has('notify.mobile_app_door'), 'suggested, not allowed');
+}
+panel.editing.actions.add('notify.mobile_app_door');
+limitCalls.length = 0;
+const savingActions = panel.save(panel.editing);
+await new Promise(r => setTimeout(r, 0));
+if (asked) answer(true);
+await savingActions; await new Promise(r => setTimeout(r, 10));
+assert.deepEqual(limitCalls.find(m => m.type === 'access_manager/save_role').actions, ['notify.mobile_app_door', 'rest_command.old']);
+panel.editing = null;
+panel.data.actions = []; panel.data.all_actions = [];
+console.log('Panel: allowed actions suggested from dashboards, saved by name');
+
 // Preview: what members get, resolved by the server with unsaved changes.
 panel.data.devices = [{id: 'd1', name: 'Ceiling', area_id: 'living_room', count: 2}];
 panel.data.entities = [{entity_id: 'light.ceiling', name: 'Ceiling light', device_id: 'd1', area_id: 'living_room'},

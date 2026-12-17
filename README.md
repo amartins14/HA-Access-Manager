@@ -13,7 +13,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.20.0-18BCF2?style=for-the-badge" alt="Version 0.20.0">
+  <img src="https://img.shields.io/badge/version-0.21.0-18BCF2?style=for-the-badge" alt="Version 0.21.0">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
   <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -57,6 +57,7 @@ lacks (room and device names, pages, Activity, popups, Assist, search, notificat
 | 🧭 **Sidebar pages** | Pick which pages and dashboards a role gets. Others vanish from the sidebar and can't be opened by address. Only pages you turn on are shown, so one an integration adds later starts off. |
 | 👤 **Profile page** | Hide the whole profile page and its sidebar button, or parts of it: theme, language, default dashboard, sidebar, sign out, password, tokens and more. |
 | 🎛️ **Features** | Device history and activity in popups, Search, Assist, editing tools and notifications, per role. |
+| ▶️ **Allowed actions** | Actions that don't act on a device (a notification, a shell command) are off for members; allow them per role, with the ones the role's dashboards use listed for you. |
 | 🧩 **Other integrations** | Commands and endpoints of integrations you installed (HACS) are off for members until a role turns them on. |
 | 🌡️ **Action limits** | Per role: a thermostat range, a maximum light brightness and a maximum volume. |
 | 👁️ **Role preview** | See exactly which devices a role gives, with See or Control, before saving. |
@@ -377,8 +378,11 @@ off. If HA's auth storage itself changed, setup stops instead, and existing role
   `scene.apply` or `scene.create`, which need Control of the script or of every entity they
   set; `homeassistant.turn_on`, `turn_off`, `toggle` and `update_entity`, which check
   permissions themselves; dismissing notifications, when the role shows them; and actions of
-  another integration the role turns fully **On**. To let members run something else, put it in a
-  script and give the role Control of that script.
+  another integration the role turns fully **On**. To let members run something else, allow it
+  under **Features → Allowed actions**: actions the role's dashboards run are listed there for
+  you to turn on, and you can find any other by name. Allowing one lets members run it from
+  anywhere, not only from that button, since HA can't tell the two apart. Or put it in a script
+  and give the role Control of that script.
 - HA lets any user render templates and test conditions, which read every entity's state. Access
   refuses these for users with a role, so a dashboard card that uses a template (such as a
   markdown card with `{{ }}`) shows an error for them instead of revealing hidden devices.
@@ -450,7 +454,8 @@ Source, in `custom_components/access_manager/`:
 | `users.py`, `access_window.py` | Users through HA's public auth API; access-window rules |
 | `registry_filter.py`, `guards.py`, `ws_patch.py` | Name filtering; pages, Activity, features; command wrapping |
 | `integration_gate.py` | Other (custom) integrations: their commands and REST endpoints per role |
-| `core_gate.py` | HA's own commands that name an entity, device or statistic without checking permissions |
+| `core_gate.py` | HA's own commands that name an entity, device or statistic without checking permissions; actions as an allow list |
+| `actions.py` | Allowed actions per role, and the actions each dashboard's buttons run |
 | `assist_filter.py` | Assist sees only the member's own devices |
 | `safe_template.py` | Templates a member may still render (only the card's own variables) |
 | `compat.py` | Home Assistant version check |

@@ -676,6 +676,7 @@ class AccessManagerPanel extends HTMLElement {
     if (role.limits && Object.keys(role.limits).length) facts.push({text: 'Limits'});
     const others = (role.integrations?.length || 0) + (role.integrations_read?.length || 0);
     if (others) facts.push({text: plural(others, 'other integration')});
+    if (role.actions?.length) facts.push({text: plural(role.actions.length, 'allowed action')});
     const off = FLAGS.filter(flag => !role[flag]).map(flag => SHORT[flag]);
     if (off.length) facts.push({text: short ? `${plural(off.length, 'feature')} off` : `Off: ${off.join(', ')}`, off: true});
     return facts.filter(Boolean);
@@ -1236,10 +1237,10 @@ class AccessManagerPanel extends HTMLElement {
       ? {id: role.id, name: role.name, areas: {...role.areas}, devices: {...(role.devices || {})}, entities: {...role.entities}, editable: role.editable, deviceQuery: '',
          pages: new Set(role.pages ?? this.data.pages.map(page => page.url_path)),
          profile: new Set(role.profile ?? ['page', ...PROFILE_PARTS]), integrations: new Set(role.integrations || []),
-         integrationsRead: new Set(role.integrations_read || []),
+         integrationsRead: new Set(role.integrations_read || []), actions: new Set(role.actions || []), actionQuery: '',
          ...Object.fromEntries(FLAGS.map(flag => [flag, role[flag] !== false]))}
       : {id: null, name: '', areas: {}, devices: {}, entities: {}, editable: true, deviceQuery: '',
-         pages: new Set(), profile: new Set(NEW_ROLE_PROFILE), integrations: new Set(), integrationsRead: new Set(), ...Object.fromEntries(FLAGS.map(flag => [flag, NEW_ROLE_FLAGS.includes(flag)]))};
+         pages: new Set(), profile: new Set(NEW_ROLE_PROFILE), integrations: new Set(), integrationsRead: new Set(), actions: new Set(), actionQuery: '', ...Object.fromEntries(FLAGS.map(flag => [flag, NEW_ROLE_FLAGS.includes(flag)]))};
     this.editing.limits = limitDraft(role?.limits, this.tempUnit());
     // Default access duration as a count and unit, e.g. 72 h -> 3 days.
     const hours = role?.default_duration;
@@ -1262,7 +1263,7 @@ class AccessManagerPanel extends HTMLElement {
       pages: JSON.stringify([this.data.pages.filter(page => draft.pages.has(page.url_path)).map(page => page.url_path),
         draft.profile.has('page')]),
       features: JSON.stringify([FLAGS.map(flag => draft[flag]), PROFILE_PARTS.filter(part => draft.profile.has(part)),
-        limitValues(draft.limits), [...draft.integrations].sort(), [...draft.integrationsRead].sort()]),
+        limitValues(draft.limits), [...draft.integrations].sort(), [...draft.integrationsRead].sort(), [...draft.actions].sort()]),
       settings: JSON.stringify([draft.name.trim(), this.durationHours(draft), !!draft.local_only]),
     };
   }
@@ -1334,7 +1335,7 @@ class AccessManagerPanel extends HTMLElement {
     while (taken.has(`${base} (${number})`.toLowerCase())) number += 1;
     this.editing = {...draft, id: null, name: `${base} (${number})`.slice(0, 40), editable: true,
       areas: {...draft.areas}, devices: {...draft.devices}, entities: {...draft.entities}, pages: new Set(draft.pages),
-      profile: new Set(draft.profile), integrations: new Set(draft.integrations), integrationsRead: new Set(draft.integrationsRead), limits: JSON.parse(JSON.stringify(draft.limits)), preview: null,
+      profile: new Set(draft.profile), integrations: new Set(draft.integrations), integrationsRead: new Set(draft.integrationsRead), actions: new Set(draft.actions), actionQuery: '', limits: JSON.parse(JSON.stringify(draft.limits)), preview: null,
       tab: 'settings', openRooms: new Set(draft.openRooms), openDevices: new Set(draft.openDevices), saved: '', savedParts: {}};
     this.say(`Copied from ${draft.name.trim()}. Change what you need, then save.`);
     this.render();
@@ -1561,7 +1562,7 @@ class AccessManagerPanel extends HTMLElement {
               on => { flags.forEach(flag => { draft[flag] = on; }); refresh(); }) : null),
           items.map(([flag, title, help]) => this.toggleRow(title, null, draft[flag], on => { draft[flag] = on; refresh(); }, false, false, 'option', null, help)),
         ];
-      })), this.limitsCard(draft)), el('div', {class: 'colw'}, this.profileCard(draft, refresh), this.integrationsCard(draft, refresh)))];
+      })), this.limitsCard(draft)), el('div', {class: 'colw'}, this.profileCard(draft, refresh), this.integrationsCard(draft, refresh), this.actionsCard(draft, refresh)))];
 
     if (draft.tab === 'preview') return [notice, ...this.renderPreview(draft)];
 
@@ -1645,6 +1646,37 @@ class AccessManagerPanel extends HTMLElement {
       this.dropdown(this.integrationLevel(draft, item.domain), levels,
         value => { this.setIntegration(draft, item.domain, value); refresh(); }, {label: item.name, disabled: !draft.editable})))
       : el('div', {class: 'empty'}, 'No other integration adds commands right now. Any you install later starts off.'));
+  }
+
+  // Allowed actions (actions.py): actions Home Assistant doesn't check, which members can't run
+  // unless the role allows them by name. Those the role's dashboards use come first, as suggestions.
+  actionsCard(draft, refresh) {
+    const catalog = this.data.actions || [];
+    const titles = Object.fromEntries((this.data.pages || []).map(page => [page.url_path, page.title]));
+    const onPages = item => item.dashboards.filter(page => this.pageOn(draft, page));
+    const suggested = catalog.filter(item => onPages(item).length);
+    const shown = new Set(suggested.map(item => item.action));
+    const allowed = [...draft.actions].sort().filter(action => !shown.has(action));
+    const row = (action, sub, warn = false) => this.toggleRow(action, sub, draft.actions.has(action),
+      on => { draft.actions[on ? 'add' : 'delete'](action); refresh(); }, !draft.editable, warn);
+    const found = el('div', {});
+    const drawFound = () => {
+      const query = draft.actionQuery.trim().toLowerCase();
+      found.replaceChildren(...(query ? (this.data.all_actions || []).filter(action => action.includes(query)
+        && !draft.actions.has(action) && !shown.has(action)).slice(0, 20).map(action => row(action, null)) : []));
+    };
+    drawFound();
+    return this.section({title: 'Allowed actions',
+      help: 'Members can’t run actions that don’t act on a device, such as a shell command or a notification, unless you allow them here. Allowing one lets members run it from anywhere, not only from a button. Actions the role’s dashboards run are listed for you to allow; nothing is allowed until you turn it on.'},
+      suggested.map(item => row(item.action, `On ${onPages(item).map(page => titles[page] || page).join(', ')}`)),
+      allowed.map(action => {
+        const item = catalog.find(entry => entry.action === action);
+        return row(action, item?.missing ? 'Not available right now' : 'Allowed by name', !!item?.missing);
+      }),
+      !suggested.length && !allowed.length ? el('div', {class: 'empty'}, 'None of this role’s dashboards runs an action that needs allowing.') : null,
+      el('div', {class: 'vtools'}, textField({type: 'search', value: draft.actionQuery, placeholder: 'Find another action',
+        ariaLabel: 'Find another action', disabled: !draft.editable, onInput: value => { draft.actionQuery = value; drawFound(); }})),
+      found);
   }
 
   // The profile page and its parts, for the Pages tab.
@@ -1821,6 +1853,7 @@ class AccessManagerPanel extends HTMLElement {
           .map(item => draft.integrations.has(item.domain) ? item.name : `${item.name} (show only)`);
         return names.length ? names.join(', ') : 'None';
       })()),
+      this.factRow('Allowed actions', draft.actions.size ? [...draft.actions].sort().join(', ') : 'None'),
       this.factRow('Limits', limitText.length ? limitText.join(', ') : 'None'),
       draft.local_only ? this.factRow('Sign-in', 'Local network only') : null);
     const pair = second => [el('div', {class: 'cols'}, el('div', {class: 'colw'}, summary), el('div', {class: 'colw'}, second))];
@@ -1904,6 +1937,7 @@ class AccessManagerPanel extends HTMLElement {
       devices: draft.devices, entities: draft.entities, pages: this.data.pages.map(p => p.url_path).filter(url => this.pageOn(draft, url)),
       profile: this.profileOf(draft), integrations: [...draft.integrations].sort(),
       integrations_read: [...draft.integrationsRead].sort(),
+      actions: [...draft.actions].sort(),
       ...Object.fromEntries(FLAGS.map(flag => [flag, draft[flag]])), default_duration: this.durationHours(draft),
       local_only: !!draft.local_only, limits: this.limitsOf(draft)}),
       `Saved ${draft.name.trim()}.`).then(() => { if (!this.editing) { this.tab = 'roles'; this.render(); } });

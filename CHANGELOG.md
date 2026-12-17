@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.21.0
+
+- **Allowed actions per role.** Since 0.20.0, members can't run actions that don't act on a
+  device, such as a notification or a shell command. A role can now allow some by name under
+  **Features → Allowed actions**. Access reads the dashboards the role gets and lists the
+  actions their buttons run (tap, hold and double-tap actions, including inside stacks), so a
+  guest's buttons are one switch away from working again. Nothing is allowed just because a
+  dashboard uses it, so editing a dashboard never changes what members can do. Any other action
+  can be found by name. Allowing one lets members run it from anywhere, not only from that
+  button, since Home Assistant can't tell the two apart. The role preview, History and
+  diagnostics show the allowed actions.
+
 ## 0.20.0
 
 - **Actions are an allow list for members.** Home Assistant only checks permissions in entity

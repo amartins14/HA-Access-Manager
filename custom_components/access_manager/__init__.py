@@ -37,6 +37,7 @@ from .grants import RoleCompiler, entity_index
 from .roles import FULL_ACCESS, resolve, validate_grants, validate_overrides
 from .users import KEEP, UserManager
 from .access_window import clean_duration
+from .actions import all_actions, catalog as actions_catalog
 
 ASSETS = "/access-manager-assets"
 POPUP_JS = f"{ASSETS}/popup.js?v={VERSION}"
@@ -286,6 +287,7 @@ async def ws_state(hass, connection, msg):
             "version": VERSION, "full_access": FULL_ACCESS, **_catalog(hass),
             "pages": guards.page_catalog(hass), "roles": roles,
             "integrations": _integrations(hass, roles),
+            "actions": await actions_catalog(hass, roles), "all_actions": all_actions(hass),
             "users": await hass.data[f"{DOMAIN}_users"].users(connection.user.id),
             **hass.data[f"{DOMAIN}_users"].people_catalog(),
             "hidden_users": settings.hidden_users, "compat": hass.data.get(f"{DOMAIN}_compat"),
@@ -311,6 +313,7 @@ async def ws_state(hass, connection, msg):
     vol.Optional("limits"): vol.Any(None, dict),
     vol.Optional("integrations"): vol.Any(None, [str]),
     vol.Optional("integrations_read"): vol.Any(None, [str]),
+    vol.Optional("actions"): vol.Any(None, [str]),
 })
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -344,11 +347,12 @@ async def ws_save_role(hass, connection, msg):
         stored = settings.get(msg["role_id"]) if msg.get("role_id") else {}
         integrations = msg["integrations"] if "integrations" in msg else stored.get("integrations", [])
         integrations_read = msg["integrations_read"] if "integrations_read" in msg else stored.get("integrations_read", [])
+        actions = msg["actions"] if "actions" in msg else stored.get("actions", [])
         await settings.set(
             role_id, pages, msg["notifications"], msg["history_data"], msg["activity_data"],
             assist=msg["assist"], search=msg["search"], edit_dashboard=msg["edit_dashboard"],
             default_duration=duration, local_only=msg["local_only"], limits=limits, profile=msg.get("profile"),
-            integrations=integrations, integrations_read=integrations_read)
+            integrations=integrations, integrations_read=integrations_read, actions=actions)
         # Members follow the role's "Local network only" right away (and get their own back if it's turned off).
         await hass.data[f"{DOMAIN}_users"].enforce_local_all()
         after = _role_snapshot(hass, role_id)
