@@ -95,10 +95,14 @@ def describe_role_change(before, after):
 
 class HistoryLog:
     def __init__(self, hass):
-        from homeassistant.helpers.storage import Store  # Here, so the rest is testable without HA.
+        from .storage import AccessStore  # Here, so the rest is testable without HA.
         self.hass = hass
-        self._store = Store(hass, 1, "access_manager.history")
+        self._store = AccessStore(hass, "access_manager.history")
         self._entries = []
+
+    @property
+    def store(self):
+        return self._store
 
     async def load(self):
         data = await self._store.async_load() or {}

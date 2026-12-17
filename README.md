@@ -13,7 +13,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.18.0-18BCF2?style=for-the-badge" alt="Version 0.18.0">
+  <img src="https://img.shields.io/badge/version-0.19.0-18BCF2?style=for-the-badge" alt="Version 0.19.0">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
   <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -358,8 +358,10 @@ off. If HA's auth storage itself changed, setup stops instead, and existing role
 ## Limits
 
 - Settings stay all or nothing: non-admins have no settings access, admins have all of it.
-- HA's own Settings → People → Users page shows a role's group column blank, and toggling
-  *Administrator* there resets the user to a built-in group, removing their role.
+- HA's own Settings → People → Users page shows a role's group column blank. Toggling
+  *Administrator* off there moves the user to HA's Users group; Access notices and puts their
+  role back (also at start-up, if it happened while Access was off), and History says so.
+  Change roles in Access.
 - A few integration actions that don't target an entity aren't covered by entity permissions.
 - HA lets any user render templates and test conditions, which read every entity's state. Access
   refuses these for users with a role, so a dashboard card that uses a template (such as a
@@ -396,8 +398,17 @@ off. If HA's auth storage itself changed, setup stops instead, and existing role
 - **Upgrade or roll back:** update from Settings → Updates (Marketplace, or HACS on 2026.10), pick
   another version in the Marketplace, or rerun `install.sh` with the new or previous package; it
   keeps the replaced files.
-- **Uninstall:** first move users back to *HA Default* and delete their roles, then remove the
-  integration. Roles left in place keep restricting their users afterwards.
+- **Uninstall:** use **Roles → Remove Access Manager**. Pick what people with a role get
+  (their login turned off, *Read only*, or *HA Default*); Access moves them out of their roles,
+  gives them their own *Local network only* back, deletes the roles and its own files, and removes
+  the integration. Then remove it in the Marketplace (or delete `custom_components/access_manager`).
+  Removing it from Settings → Devices & services instead leaves every role in force, since HA has
+  no screen to change them, and Settings → System → Repairs names who is still limited; add
+  Access Manager again to fix that.
+- **Diagnostics:** Settings → Devices & services → Access Manager → ⋮ → **Download diagnostics**
+  gives versions, any part of HA that wasn't found, and counts per role (rooms, devices and
+  entities per level, features, members). It names no person, role, room, device or entity, so
+  it's safe to attach to an issue.
 
 ## Files and data
 
@@ -407,6 +418,10 @@ off. If HA's auth storage itself changed, setup stops instead, and existing role
 | Room/device/entity levels, pages, features, limits, default duration | `/config/.storage/access_manager.roles` |
 | Access windows; members' own *Local network only* while a role sets it; temporary-password hashes (never the password); who each login belongs to and the shared people | `/config/.storage/access_manager.users` |
 | Change history (latest 300) | `/config/.storage/access_manager.history` |
+
+Access's own files carry a version. A release that changes what one holds upgrades it on first
+start (`migrations.py`). A file saved by a newer Access Manager with an incompatible layout stops
+setup with a message rather than being overwritten; roles stay in force meanwhile.
 | User pictures | On the user's *person*, in HA's image store |
 
 Source, in `custom_components/access_manager/`:
@@ -424,6 +439,9 @@ Source, in `custom_components/access_manager/`:
 | `compat.py` | Home Assistant version check |
 | `limits.py`, `limit_guard.py` | Action limits (pure rules) and where they're applied |
 | `history.py` | Change history |
+| `storage.py`, `migrations.py` | Versions of Access's own files and their upgrade steps |
+| `uninstall.py` | Removing Access cleanly, and naming who a removal left limited |
+| `diagnostics.py` | Download diagnostics, without names |
 | `sign_in.py` | One-time sign-in codes and their page |
 | `frontend/panel.js`, `frontend/popup.js` | The Access panel; popup and menu adjustments |
 | `frontend/ha-panel-kit-*/` | The shared kit that gives the panel Home Assistant's own elements (vendored, MIT) |
@@ -442,7 +460,8 @@ python tools/package.py                               # build/access-manager-<ve
 CI). It checks Access against HA's real auth store, registries and permission engine: hidden
 rooms are unreadable, a hidden device inside a controlled room stays hidden, new and moved
 devices follow their room after a rebuild, old roles convert with identical access, users and
-access windows work, and data survives save and reload. Changes in each release are listed in
+access windows work, data survives save and reload, the Administrator switch in HA's own user
+settings doesn't drop a role, diagnostics name nobody, and removing Access leaves nobody stuck. Changes in each release are listed in
 [CHANGELOG.md](CHANGELOG.md).
 
 ## Support

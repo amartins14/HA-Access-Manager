@@ -1002,6 +1002,164 @@ async def check_integration_gate(hass, bridge, admin, settings):
     await bridge.delete_role(role_id)
 
 
+async def check_admin_toggle(hass, bridge, admin):
+    """HA's own Users page: turning Administrator on and off moves a user to the Users group,
+    which would drop their role. Access puts the role back; a move to HA Default made in Access
+    stays; a role dropped while Access was off comes back at start-up."""
+    from custom_components.access_manager.users import UserManager
+    settings = RoleSettings(hass)
+    await settings.load()
+    manager = UserManager(hass, bridge, settings)
+    await manager.load()
+    role = await bridge.save_role(None, "Toggled", {}, {})
+    uid = await manager.save(admin, None, name="Toggle", username="toggle", password="pw-toggle-1", role_id=role)
+    user = await hass.auth.async_get_user(uid)
+    groups = lambda: [g.id for g in user.groups]
+    assert groups() == [role]
+    await hass.auth.async_update_user(user, group_ids=["system-admin"])  # Administrator on, in HA
+    await hass.async_block_till_done()
+    assert groups() == ["system-admin"], "an admin made in HA stays an admin"
+    await hass.auth.async_update_user(user, group_ids=[FULL_ACCESS])  # ...and off again
+    await hass.async_block_till_done()
+    assert groups() == [role], f"role not put back: {groups()}"
+    await hass.auth.async_update_user(user, group_ids=[FULL_ACCESS])  # Straight to Users, in HA
+    await hass.async_block_till_done()
+    assert groups() == [role]
+    # HA Default picked in Access is a real move.
+    await manager.assign(uid, FULL_ACCESS)
+    await hass.async_block_till_done()
+    assert groups() == [FULL_ACCESS], "a move made in Access stays"
+    await manager.assign(uid, role)
+    await hass.async_block_till_done()
+    # Dropped while Access was off: back at start-up, from the saved memory.
+    manager.stop()
+    await hass.auth.async_update_user(user, group_ids=[FULL_ACCESS])
+    await hass.async_block_till_done()
+    assert groups() == [FULL_ACCESS]
+    again = UserManager(hass, bridge, settings)
+    await again.load()
+    await hass.async_block_till_done()
+    assert groups() == [role], "role not put back at start-up"
+    # A deleted role is forgotten: HA Default then.
+    await again.assign(uid, FULL_ACCESS)
+    await bridge.delete_role(role)
+    await hass.auth.async_update_user(user, group_ids=[FULL_ACCESS])
+    await hass.async_block_till_done()
+    assert groups() == [FULL_ACCESS]
+    assert again.diagnostics()["remembered_roles"] == 0 or uid not in again._roles
+    await hass.auth.async_remove_user(user)
+    await hass.async_block_till_done()
+    assert uid not in again._roles
+    again.stop()
+
+
+async def check_diagnostics(hass, bridge, admin, settings):
+    """Download diagnostics: counts and versions only, no names, ids or entity ids."""
+    from custom_components.access_manager import diagnostics
+    from custom_components.access_manager.users import UserManager
+    from custom_components.access_manager.const import DOMAIN
+    manager = UserManager(hass, bridge, settings)
+    await manager.load()
+    role = await bridge.save_role(None, "Secret Garden Role", {"living_room": "control"}, {})
+    await settings.set_grants(role, {"areas": {"living_room": "control"}, "devices": {}, "entities": {}})
+    uid = await manager.save(admin, None, name="Zelda Private", username="zeldap", password="pw-zelda-1", role_id=role)
+    hass.data.update({DOMAIN: bridge, f"{DOMAIN}_settings": settings, f"{DOMAIN}_users": manager})
+    try:
+        report = await diagnostics.async_get_config_entry_diagnostics(hass, None)
+    finally:
+        for key in (DOMAIN, f"{DOMAIN}_settings", f"{DOMAIN}_users"):
+            hass.data.pop(key, None)
+    text = json.dumps(report)
+    for secret in ("Secret Garden", "secret-garden", "Zelda", "zeldap", uid, admin.id, admin.name, "living_room", "light."):
+        assert secret not in text, (secret, text)
+    mine = next(r for r in report["roles"] if r["members"] == 1 and r["converted"])
+    assert mine["areas"]["control"] == 1 and report["users"]["with_role"] >= 1, report
+    await hass.auth.async_remove_user(await hass.auth.async_get_user(uid))
+    await bridge.delete_role(role)
+    await settings.remove(role)
+    manager.stop()
+
+
+async def check_uninstall(hass, bridge, admin):
+    """Removed without the panel: roles stay, and Repairs names who is limited. Removed from the
+    panel: members leave their roles for the group picked, get their own Local network only back,
+    and the roles and Access's files go."""
+    from homeassistant.helpers import issue_registry as ir
+    from custom_components.access_manager import uninstall
+    from custom_components.access_manager.users import UserManager
+    from custom_components.access_manager.const import DOMAIN
+    await ir.async_load(hass)
+    settings = RoleSettings(hass)
+    await settings.load()
+    manager = UserManager(hass, bridge, settings)
+    await manager.load()
+    role = await bridge.save_role(None, "Leaving", {}, {})
+    await settings.set(role, [], local_only=True)
+    one = await hass.auth.async_get_user(await manager.save(admin, None, name="Uno", username="uno", password="pw-uno-12", role_id=role))
+    two = await hass.auth.async_get_user(await manager.save(admin, None, name="Dos", username="dos", password="pw-dos-12", role_id=role))
+    await hass.async_block_till_done()
+    assert one.local_only and manager.own_local(one.id) is False
+    stray = await hass.auth.async_create_user("Stray admin", group_ids=["system-admin", role])
+
+    await uninstall.report_left(hass, bridge)
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, uninstall.LEFT_ISSUE)
+    assert issue and "Uno" in issue.translation_placeholders["names"] and issue.is_persistent, issue
+    assert "Stray admin" not in issue.translation_placeholders["names"], "admins aren't limited"
+    assert one.permissions.check_entity("light.nothing", "read") is False, "roles stay in force"
+
+    moved = await uninstall.release(hass, bridge, manager, "off")
+    await hass.async_block_till_done()
+    assert {"Dos", "Stray admin", "Uno"} <= set(moved), moved  # With earlier checks' members.
+    for user in (one, two):
+        assert [g.id for g in user.groups] == ["system-read-only"] and not user.is_active and not user.local_only, user
+    assert [g.id for g in stray.groups] == ["system-admin"] and stray.is_active, "admins keep admin and stay on"
+    assert not any(r["id"] == role for r in bridge.roles()), "roles deleted"
+    await uninstall.report_left(hass, bridge)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, uninstall.LEFT_ISSUE) is None
+    await uninstall.forget(hass, [settings.store, manager.store])
+    assert await settings.store.async_load() is None and await manager.store.async_load() is None
+    for user in (one, two, stray):
+        await hass.auth.async_remove_user(user)
+    manager.stop()
+
+    # HA Default and Read only choices.
+    role = await bridge.save_role(None, "Leaving again", {}, {})
+    manager = UserManager(hass, bridge, settings)
+    await manager.load()
+    three = await hass.auth.async_get_user(await manager.save(admin, None, name="Tres", username="tres", password="pw-tres-12", role_id=role))
+    await uninstall.release(hass, bridge, manager, "full")
+    await hass.async_block_till_done()
+    assert [g.id for g in three.groups] == [FULL_ACCESS] and three.is_active, "HA Default: nobody puts the role back"
+    await hass.auth.async_remove_user(three)
+    try:
+        await uninstall.release(hass, bridge, manager, "nope")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unknown choice accepted")
+
+
+async def check_storage_versions(hass):
+    """Access's files: a newer minor version is read as it is; a newer major one stops setup
+    without touching it."""
+    from homeassistant.helpers.storage import Store, UnsupportedStorageVersionError
+    from custom_components.access_manager.history import HistoryLog
+    raw = Store(hass, 1, "access_manager.history", minor_version=7)
+    await raw.async_save({"entries": [{"at": "2026-01-01T00:00:00+00:00", "by": "x", "text": "kept", "changes": []}]})
+    log = HistoryLog(hass)
+    await log.load()
+    assert [e["text"] for e in log.entries()] == ["kept"], "newer minor version not read"
+    newer = Store(hass, 2, "access_manager.history")
+    await newer.async_save({"entries": []})
+    try:
+        await HistoryLog(hass).load()
+    except UnsupportedStorageVersionError:
+        pass
+    else:
+        raise AssertionError("a newer major version was read")
+    await newer.async_remove()
+
+
 async def main():
     with TemporaryDirectory() as directory:
         hass = HomeAssistant(directory)
@@ -1356,12 +1514,16 @@ async def main():
             await check_limits(hass, bridge, admin, living_room)
             await check_sign_in(hass, bridge, admin)
             await check_integration_gate(hass, bridge, admin, settings)
+            await check_admin_toggle(hass, bridge, admin)
+            await check_diagnostics(hass, bridge, admin, settings)
+            await check_storage_versions(hass)
             patcher.restore()
             assert send(hass, "persistent_notification/get", guest)[0]["result"] != []
             assert (await rest("/api/logbook", guest)).status == 200, "REST route not restored"
             assert (await rest("/api/events", guest)).status == 200, "events route restored"
+            await check_uninstall(hass, bridge, admin)  # Last: it removes every role.
             print("HA runtime: auth store, registries, registry-list filtering, pages, Activity, notifications, "
-                  "REST, live edits, admin guard, reload, users (CRUD, access windows, temporary passwords), several users as one person, version warning, device and entity exceptions, new-device notices, role local-only, default role, password migration, action limits, preview, extend, sign-in codes, other integrations passed")
+                  "REST, live edits, admin guard, reload, users (CRUD, access windows, temporary passwords), several users as one person, version warning, device and entity exceptions, new-device notices, role local-only, default role, password migration, action limits, preview, extend, sign-in codes, other integrations, Administrator switch, diagnostics, storage versions, uninstall passed")
         finally:
             await hass.async_stop(force=True)
 

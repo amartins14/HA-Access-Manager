@@ -30,6 +30,10 @@
           }
         }
       }
+    },
+    "roles_left": {
+      "title": "{count} user(s) still limited by a role from Access Manager",
+      "description": "Access Manager was removed, but these users are still in one of its roles, so they keep its limits: {names}.\n\nHome Assistant has no screen for roles. To change them, add Access Manager again (Settings → Devices & services → Add integration), then give them another role, or use Roles → Remove Access Manager to move everyone out and remove it cleanly."
     }
   }
 }

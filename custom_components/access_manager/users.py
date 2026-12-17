@@ -23,6 +23,11 @@ and put back when they leave the role.
 
 A user can belong to another person (a second login of theirs) or to a shared person (kiosks):
 see people.py. Stored here too, as "belongs" and "shared".
+
+Each member's role is remembered ("roles"). Turning *Administrator* on and back off in HA's own
+Settings → People → Users page puts the user in HA's Users group, which drops their role and
+gives them every device. Access notices and puts the remembered role back. A user moved to
+HA Default from Access itself is forgotten first, so that move stays.
 """
 import logging
 from datetime import timedelta
@@ -41,6 +46,7 @@ from . import access_window as window
 from . import people
 from .const import DOMAIN
 from .roles import FULL_ACCESS, SYSTEM_PREFIX
+from .storage import AccessStore
 
 _LOGGER = logging.getLogger(__name__)
 TEMPORARY_ISSUE = "temporary_passwords"
@@ -76,12 +82,13 @@ class UserManager:
         self.bridge = bridge
         self.settings = settings  # Role settings, for roles that require "Local network only".
         self._local_before = {}  # user_id -> their own local_only before a role required it
-        self._store = Store(hass, 1, "access_manager.users")
+        self._store = AccessStore(hass, "access_manager.users")
         self._windows = {}  # user_id -> {"enabled": bool, "starts_at": iso, "ends_at": iso}
         self._old_password_store = Store(hass, 1, "access_manager.passwords", private=True)  # Deleted at start-up since 0.10.
         self._temporary = {}  # user_id -> {"fingerprint": HA's stored hash, "require": bool}
         self._belongs = {}  # user_id -> "person:<HA person id>" or "shared:<key>" (see people.py)
         self._shared = {}  # key -> {"name": str}: shared people, such as the household's kiosks
+        self._roles = {}  # user_id -> the Access role they last had (kept while they're an admin)
         self._timer = None
         self._listeners = []
         self.history = None  # HistoryLog, set by the integration: records changes Access makes on its own.
@@ -89,6 +96,10 @@ class UserManager:
     def _log(self, by, text, changes=None):
         if self.history is not None:
             self.history.add(by, text, changes)
+
+    @property
+    def store(self):
+        return self._store
 
     async def load(self):
         data = await self._store.async_load() or {}
@@ -103,6 +114,8 @@ class UserManager:
         self._belongs = {user_id: value for user_id, value in (data.get("belongs") or {}).items()
                          if isinstance(value, str) and (value.startswith(people.PERSON)
                                                         or value.removeprefix(people.SHARED) in self._shared)}
+        self._roles = {user_id: value for user_id, value in (data.get("roles") or {}).items()
+                       if isinstance(value, str) and not value.startswith(SYSTEM_PREFIX)}
         await self._migrate_kept_passwords()
         self._creating = False  # True while Access itself creates a user (its role is chosen already).
         self._listeners = [
@@ -111,6 +124,7 @@ class UserManager:
             self.hass.bus.async_listen(EVENT_USER_REMOVED, self._user_removed),
         ]
         await self.reconcile()
+        await self.remember_roles()
         await self.enforce_local_all()
         await self.refresh_temporary()
         self._listeners.append(async_track_time_interval(self.hass, self._hourly, timedelta(hours=1)))
@@ -118,7 +132,7 @@ class UserManager:
     async def _save(self):
         await self._store.async_save({"users": self._windows, "local_before": self._local_before,
                                       "temporary": self._temporary, "belongs": self._belongs,
-                                      "shared": self._shared})
+                                      "shared": self._shared, "roles": self._roles})
 
     @callback
     def stop(self):
@@ -325,6 +339,8 @@ class UserManager:
                 await provider.async_remove_auth(username)
                 raise
             _LOGGER.info("Access Manager created user %s", name)
+            if self._note_role(user.id, groups):
+                await self._save()
             await self.enforce_local(user)
             await self._mark_temporary(user.id, username, require_change)
             await self._set_access(user, enabled, start, end)
@@ -368,6 +384,8 @@ class UserManager:
             await provider.async_change_password(credential.data["username"], password)
 
         enforced = groups is not None and not admin and self.role_requires_local(groups[0])
+        if groups is not None and self._note_role(user.id, groups):
+            await self._save()
         await self.hass.auth.async_update_user(user, name=name, group_ids=groups,
                                                local_only=None if user.is_owner or enforced else local_only)
         await self.enforce_local(user)
@@ -416,6 +434,69 @@ class UserManager:
         await self._forget_temporary(user_id)
         _LOGGER.info("Access Manager deleted user %s", name)
 
+    # Remembered roles (HA's Administrator switch) -----------------------------------------------
+    def _note_role(self, user_id, group_ids):
+        """Remember the role Access is about to give a user; returns True when that changed.
+        HA Default forgets it (a deliberate move), Administrator keeps it (for when that ends)."""
+        group_ids = list(group_ids or ())
+        if group_ids == [FULL_ACCESS]:
+            return self._roles.pop(user_id, None) is not None
+        if len(group_ids) == 1 and not group_ids[0].startswith(SYSTEM_PREFIX) and self._roles.get(user_id) != group_ids[0]:
+            self._roles[user_id] = group_ids[0]
+            return True
+        return False
+
+    def diagnostics(self):
+        """Counts only, for diagnostics.py: no names, ids or dates."""
+        return {"access_windows": len(self._windows), "temporary_passwords": len(self._temporary),
+                "remembered_roles": len(self._roles), "belong_to_a_person": len(self._belongs),
+                "shared_people": len(self._shared), "local_only_kept_by_role": len(self._local_before)}
+
+    def own_local(self, user_id):
+        """A member's own "Local network only" from before their role required it, or None."""
+        return self._local_before.get(user_id)
+
+    async def assign(self, user_id, role_id):
+        """Give a user a role from the Access panel."""
+        user = await self.hass.auth.async_get_user(user_id)
+        if role_id != FULL_ACCESS:
+            self.bridge.role(role_id)  # Raises when the role doesn't exist.
+        if user is not None and not user.is_admin and self._note_role(user_id, [role_id]):
+            await self._save()
+        await self.bridge.assign(user_id, role_id)
+        await self.enforce_local(await self.hass.auth.async_get_user(user_id))
+
+    async def remember_roles(self):
+        """At start-up: remember every member's role (users from before 0.19 included), and put
+        back one that HA's Administrator switch dropped while Access was off."""
+        for user in await self.hass.auth.async_get_users():
+            await self._follow_role(user.id)
+
+    async def _follow_role(self, user_id):
+        """After HA changed a user: put back a role HA's Administrator switch dropped, else
+        remember the role they have now; then keep "Local network only" as the role wants."""
+        user = await self.hass.auth.async_get_user(user_id)
+        if user is None or user.system_generated or user.is_owner:
+            return
+        group_ids = [group.id for group in user.groups]
+        role_id = self._roles.get(user_id)
+        if not user.is_admin and group_ids == [FULL_ACCESS] and role_id:
+            try:
+                role = self.bridge.role(role_id)
+            except ValueError:  # The role is gone: HA Default it is.
+                self._roles.pop(user_id, None)
+                await self._save()
+            else:
+                _LOGGER.warning("Access Manager put %s back in role %s: Home Assistant's user settings "
+                                "had moved them to the Users group", user.name, role_id)
+                await self.hass.auth.async_update_user(user, group_ids=[role_id])
+                self._log("Access", f"Put {user.name} back in {role.name or role_id}",
+                          ["Their administrator setting was changed in Home Assistant's own user settings, "
+                           "which removes the role. Use Access to change someone's role."])
+        elif not user.is_admin and self._note_role(user_id, group_ids):
+            await self._save()
+        await self.enforce_local(user)
+
     # Local network only, by role --------------------------------------------------------------
     def role_requires_local(self, role_id):
         if self.settings is None or not role_id or role_id.startswith(SYSTEM_PREFIX) or role_id == "mixed":
@@ -444,9 +525,6 @@ class UserManager:
                 _LOGGER.info("Access Manager restored %s's own local network setting", user.name)
                 await self.hass.auth.async_update_user(user, local_only=before)
             await self._save()
-
-    async def _enforce_by_id(self, user_id):
-        await self.enforce_local(await self.hass.auth.async_get_user(user_id))
 
     async def enforce_local_all(self):
         for user in await self.hass.auth.async_get_users():
@@ -633,6 +711,8 @@ class UserManager:
         except ValueError:
             return
         _LOGGER.info("Access Manager gave new user %s the default role %s", user.name, role_id)
+        if self._note_role(user.id, [role_id]):
+            await self._save()
         await self.hass.auth.async_update_user(user, group_ids=[role_id])
         await self.enforce_local(user)
 
@@ -642,7 +722,7 @@ class UserManager:
         if user_id in self._windows:
             self.hass.async_create_task(self._adopt(user_id))
         if user_id:
-            self.hass.async_create_task(self._enforce_by_id(user_id))
+            self.hass.async_create_task(self._follow_role(user_id))
 
     async def _adopt(self, user_id):
         """Follow `is_active` changes made in HA's own settings, within the window rules."""
@@ -665,10 +745,11 @@ class UserManager:
     def _user_removed(self, event):
         user_id = event.data.get("user_id")
         self._local_before.pop(user_id, None)
+        forgot = self._roles.pop(user_id, None) is not None
         belonged = self._belongs.pop(user_id, None) is not None
         if belonged:
             self._prune_shared()
-        if self._windows.pop(user_id, None) is not None or belonged:
+        if self._windows.pop(user_id, None) is not None or belonged or forgot:
             self.hass.async_create_task(self._save())
         if user_id in self._temporary:
             self.hass.async_create_task(self._forget_temporary(user_id))
