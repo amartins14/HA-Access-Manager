@@ -40,6 +40,7 @@ def _role(index, role, settings, members):
                                                      "assist", "search", "edit_dashboard")},
         "integrations": stored["integrations"],
         "integrations_read": stored["integrations_read"],
+        "allowed_actions": len(stored["actions"]),
         "limits": sorted(stored["limits"]),
         "default_duration": stored["default_duration"] is not None,
         "local_only": stored["local_only"],

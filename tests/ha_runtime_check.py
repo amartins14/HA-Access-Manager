@@ -1323,6 +1323,42 @@ async def check_core_gate(hass, bridge, admin, settings, living_room, bedroom):
         assert ok(act("my_custom", "do"))
     finally:
         core_gate.custom_integration = real_custom
+    # Allowed actions: by name, for the role; suggestions come from the role's dashboards.
+    from custom_components.access_manager import actions as allowed_actions
+    await settings.set(role_id, ["home", "lovelace"], True, actions=["shell_command.open_gate", "bad name", "NOTIFY.X"])
+    assert settings.get(role_id)["actions"] == ["notify.x", "shell_command.open_gate"], settings.get(role_id)["actions"]
+    assert ok(act("shell_command", "open_gate")), "allowed by name"
+    assert refused(act("my_custom", "do")), "only the ones named"
+    config = {"views": [{"cards": [
+        {"type": "button", "tap_action": {"action": "perform-action", "perform_action": "shell_command.open_gate"}},
+        {"type": "button", "hold_action": {"action": "call-service", "service": "my_custom.do"}},
+        {"type": "button", "tap_action": {"action": "perform-action", "perform_action": "fake_lights.turn_on"}},
+        {"type": "vertical-stack", "cards": [{"type": "button", "double_tap_action": {
+            "action": "perform-action", "perform_action": "homeassistant.turn_on"}}]},
+        {"type": "markdown", "tap_action": {"action": "perform-action", "perform_action": "{{ bad }}"}}]}]}
+    assert allowed_actions.found_in(config) == {"shell_command.open_gate", "my_custom.do", "fake_lights.turn_on",
+                                                "homeassistant.turn_on"}
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+    class Dashboard:
+        def __init__(self, config):
+            self.config = config
+        async def async_load(self, force):
+            if self.config is None:
+                raise ValueError("empty")
+            return self.config
+    saved_lovelace = hass.data.get(LOVELACE_DATA)
+    hass.data[LOVELACE_DATA] = SimpleNamespace(dashboards={None: Dashboard(config), "empty": Dashboard(None)})
+    try:
+        items = {item["action"]: item for item in await allowed_actions.catalog(hass, [settings.get(role_id)])}
+    finally:
+        if saved_lovelace is None:
+            hass.data.pop(LOVELACE_DATA, None)
+        else:
+            hass.data[LOVELACE_DATA] = saved_lovelace
+    assert items["shell_command.open_gate"]["dashboards"] == ["lovelace"]
+    assert "my_custom.do" in items and "fake_lights.turn_on" not in items and "homeassistant.turn_on" not in items, items
+    assert items["notify.x"]["missing"] and items["notify.x"]["dashboards"] == [], "a listed one that is gone"
+    assert "shell_command.open_gate" in allowed_actions.all_actions(hass) and "fake_lights.turn_on" not in allowed_actions.all_actions(hass)
     await settings.set(role_id, ["home", "lovelace"], True)
     for domain, service in (("shell_command", "open_gate"), ("fake_lights", "turn_on"), ("fake_admin", "wipe"), ("my_custom", "do")):
         hass.services.async_remove(domain, service)
@@ -1604,7 +1640,7 @@ async def main():
             reloaded_settings = RoleSettings(hass)
             await reloaded_settings.load()
             assert reloaded_settings.get(role_id) == {"pages": ["lovelace"], "profile": list(PROFILE_PARTS), "notifications": False,
-                                              "default_duration": None, "local_only": False, "limits": {}, "integrations": [], "integrations_read": [],
+                                              "default_duration": None, "local_only": False, "limits": {}, "integrations": [], "integrations_read": [], "actions": [],
                                                       "history_data": True, "activity_data": True,
                                                       "assist": True, "search": True, "edit_dashboard": True}
             await settings.set(role_id, None, True)
@@ -1713,7 +1749,7 @@ async def main():
             assert (await rest("/api/events", guest)).status == 200, "events route restored"
             await check_uninstall(hass, bridge, admin)  # Last: it removes every role.
             print("HA runtime: auth store, registries, registry-list filtering, pages, Activity, notifications, "
-                  "REST, live edits, admin guard, reload, users (CRUD, access windows, temporary passwords), several users as one person, version warning, device and entity exceptions, new-device notices, role local-only, default role, password migration, action limits, preview, extend, sign-in codes, other integrations, HA's unchecked commands, actions allow list, Administrator switch, diagnostics, storage versions, uninstall passed")
+                  "REST, live edits, admin guard, reload, users (CRUD, access windows, temporary passwords), several users as one person, version warning, device and entity exceptions, new-device notices, role local-only, default role, password migration, action limits, preview, extend, sign-in codes, other integrations, HA's unchecked commands, actions allow list, allowed actions, Administrator switch, diagnostics, storage versions, uninstall passed")
         finally:
             await hass.async_stop(force=True)
 

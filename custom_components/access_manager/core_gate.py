@@ -33,7 +33,8 @@ for every command, HA's own and other integrations' alike:
   - SAFE_ACTIONS, which check permissions themselves (`homeassistant.turn_on`...);
   - dismissing notifications, when the role shows notifications;
   - the shopping list's old actions, with Control of its to-do list;
-  - an action of another (custom) integration the role turns fully On.
+  - an action of another (custom) integration the role turns fully On;
+  - an action the role allows by name (Allowed actions, see actions.py).
   So `shell_command`, `rest_command`, `notify`, `tts.speak`-style broadcasts and the like are
   refused, and so is any non-entity action a later HA or integration adds.
 
@@ -172,6 +173,8 @@ class CoreGate:
         kind = action_kind(self.hass, domain, service)
         if kind != OTHER or (domain, service) in SAFE_ACTIONS:
             return False
+        if self.settings.allows_action(user, f"{str(domain).lower()}.{str(service).lower()}"):
+            return False  # Allowed by name for the role (actions.py).
         if (domain, service) in NOTIFICATION_ACTIONS:
             return not self.settings.allows(user, "notifications")
         if domain == "shopping_list":

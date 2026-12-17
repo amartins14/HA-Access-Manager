@@ -15,6 +15,7 @@ data off also removes its page.
 from .storage import AccessStore
 
 from .access_window import clean_duration
+from .actions import clean_actions
 from .limits import clean_limits
 from .roles import SYSTEM_PREFIX
 
@@ -93,7 +94,8 @@ class RoleSettings:
         if not isinstance(profile, list) and not saved:
             profile = list(NEW_ROLE_PROFILE)
         integrations = value.get("integrations")
-        return {"pages": sorted(pages) if isinstance(pages, list) else (None if saved else []),
+        actions = value.get("actions")
+        return {"actions": clean_actions(actions if isinstance(actions, list) else None),"pages": sorted(pages) if isinstance(pages, list) else (None if saved else []),
                 "profile": clean_profile(profile if isinstance(profile, list) else None),
                 "default_duration": duration if isinstance(duration, int) and not isinstance(duration, bool) else None,
                 "local_only": value.get("local_only") is True,
@@ -106,13 +108,14 @@ class RoleSettings:
 
     async def set(self, role_id, pages, notifications=True, history_data=True, activity_data=True,
                   default_duration=None, local_only=False, limits=None, profile=None, integrations=None,
-            integrations_read=None, **flags):
+            integrations_read=None, actions=None, **flags):
         """Save a role's settings; flags not given (assist, search, edit_dashboard) default to on.
         `default_duration` (hours, None = no limit) pre-fills a new member's access end.
         `local_only` keeps every member on HA's "Local network only" (see UserManager).
         `profile` lists the profile page parts they keep (None = all).
         `integrations` lists the other integrations whose commands members may use (None = none);
-        `integrations_read` those they may only read from ("Show only", see integration_gate)."""
+        `integrations_read` those they may only read from ("Show only", see integration_gate).
+        `actions` lists the actions HA doesn't check that members may run (see actions.py)."""
         values = {"notifications": notifications, "history_data": history_data, "activity_data": activity_data,
                   **flags}
         grants = (self._roles.get(role_id) or {}).get("grants")
@@ -122,6 +125,7 @@ class RoleSettings:
                                 "local_only": bool(local_only),
                                 "limits": clean_limits(limits),
                                 "integrations": clean_integrations(integrations),
+                                "actions": clean_actions(actions),
                                 "integrations_read": sorted(set(clean_integrations(integrations_read))
                                                             - set(clean_integrations(integrations))),
                                 **{flag: bool(values.get(flag, True)) for flag in FLAGS},
@@ -181,6 +185,11 @@ class RoleSettings:
         """Whether the user keeps this part of their profile page (and the page itself)."""
         settings = self.for_user(user)
         return settings is None or ("page" in settings["profile"] and part in settings["profile"])
+
+    def allows_action(self, user, action):
+        """Whether the user's role allows an action HA doesn't check (non-members: yes)."""
+        settings = self.for_user(user)
+        return settings is None or action in settings["actions"]
 
     def allows_integration(self, user, domain):
         """Whether the user may use a custom integration's commands (admins and non-members: yes)."""
