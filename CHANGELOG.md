@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.19.0
+
+- **Remove Access Manager cleanly.** Home Assistant has no screen for roles, so removing the
+  integration left everyone in a role limited, with no way to change it. **Roles → Remove Access
+  Manager** now asks what people with a role get (their login turned off, *Read only*, or
+  *HA Default*), moves them out, gives them their own *Local network only* back, deletes the
+  roles and Access's settings and history, and removes the integration. Removing it from
+  Settings → Devices & services still keeps every role in force (it never unlocks anyone), and
+  now raises a Repairs item naming who is still limited.
+- **The Administrator switch no longer drops a role.** Turning *Administrator* on and off in Home
+  Assistant's own Settings → People → Users page moved the person to HA's Users group, which can
+  see and control everything. Access now remembers each member's role, puts it back, and notes
+  it in History. It also catches this at start-up if it happened while Access was off. Moving
+  someone to *HA Default* in Access stays as it is.
+- **Download diagnostics.** Settings → Devices & services → Access Manager → Download
+  diagnostics: versions, parts of HA that weren't found, and counts per role, with no names or
+  ids of people, roles, rooms, devices or entities.
+- **Versioned settings files.** Access's own files now upgrade through explicit steps when a
+  release changes them. A file saved by a newer, incompatible Access Manager stops setup with a
+  message instead of being overwritten.
+- **Tested on** Home Assistant 2026.10.4, 2026.11.3 and 2026.12.2.
+
 ## 0.18.0
 
 - **Several logins, one person.** Home Assistant links a person to only one user, so someone with

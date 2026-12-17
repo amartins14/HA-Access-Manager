@@ -15,6 +15,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import callback
 from homeassistant.exceptions import ConfigEntryError
+from homeassistant.helpers.storage import UnsupportedStorageVersionError
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.helpers import config_validation as cv, floor_registry as fr
 from homeassistant.helpers import issue_registry as ir
@@ -23,7 +24,8 @@ from homeassistant.helpers.start import async_at_started
 from . import compat
 from .auth_bridge import AuthBridge, Incompatible
 from .const import DOMAIN, PANEL_URL, VERSION
-from . import assist_filter, guards, limit_guard, registry_filter
+from . import assist_filter, guards, limit_guard, registry_filter, uninstall
+from .migrations import MigrationError
 from .integration_gate import IntegrationGate
 from .history import HistoryLog, describe_belongs, describe_role_change, describe_user_change
 from .limits import clean_limits
@@ -62,7 +64,7 @@ async def async_setup(hass, config):
     ])
     for handler in (ws_state, ws_save_role, ws_delete_role, ws_assign, ws_hide_user, ws_my_access,
                     ws_save_user, ws_delete_user, ws_rename_shared, ws_my_password, ws_set_my_password, ws_set_default_role,
-                    ws_extend_user, ws_preview_role, ws_sign_in_code):
+                    ws_extend_user, ws_preview_role, ws_sign_in_code, ws_uninstall):
         websocket_api.async_register_command(hass, handler)
     hass.http.register_view(SignInView())  # Answers "expired" while Access is disabled.
     return True
@@ -74,19 +76,30 @@ async def async_setup_entry(hass, entry):
     except Incompatible as err:
         _report_compatibility(hass, {**compat.check(HA_VERSION), "ok": False})
         raise ConfigEntryError(f"{err} Existing roles stay enforced; update Access Manager.") from err
+    ir.async_delete_issue(hass, DOMAIN, uninstall.LEFT_ISSUE)  # Added back: roles can be edited again.
     settings = RoleSettings(hass)
-    await settings.load()
+    history = HistoryLog(hass)
+    try:
+        # Access's own files first, before anything changes: one it can't read stops setup.
+        await settings.load()
+        await history.load()
+    except (MigrationError, UnsupportedStorageVersionError) as err:
+        raise ConfigEntryError(f"Access Manager can't read its saved data ({err}). Existing roles stay "
+                               "enforced; install the Access Manager version that saved it, or newer.") from err
     # Rooms, devices and entities become an explicit entity list in HA: convert older roles once,
     # then rebuild, which also picks up devices added while Access was off.
     compiler = RoleCompiler(hass, bridge, settings)
     await compiler.migrate()
     await compiler.rebuild()
     entry.async_on_unload(compiler.stop)
-    history = HistoryLog(hass)
-    await history.load()
     users = UserManager(hass, bridge, settings)
     users.history = history
-    await users.load()  # Applies access windows that started or ended while HA was off.
+    try:
+        await users.load()  # Applies access windows that started or ended while HA was off.
+    except (MigrationError, UnsupportedStorageVersionError) as err:
+        users.stop()
+        raise ConfigEntryError(f"Access Manager can't read its saved users ({err}). Existing roles stay "
+                               "enforced; install the Access Manager version that saved it, or newer.") from err
     entry.async_on_unload(users.stop)
     hass.data[DOMAIN] = bridge
     hass.data[f"{DOMAIN}_settings"] = settings
@@ -140,6 +153,16 @@ async def async_unload_entry(hass, entry):
     hass.data.pop(f"{DOMAIN}_gate", None)
     ir.async_delete_issue(hass, DOMAIN, ISSUE)
     return True
+
+
+async def async_remove_entry(hass, entry):
+    """Removed without the panel's Remove: roles stay in force (never unlocks anyone), and
+    Repairs names who is still limited by one."""
+    try:
+        bridge = AuthBridge(hass)
+    except Incompatible:
+        return
+    await uninstall.report_left(hass, bridge)
 
 
 def _bridge(hass):
@@ -355,8 +378,8 @@ async def ws_delete_role(hass, connection, msg):
 @websocket_api.async_response
 async def ws_assign(hass, connection, msg):
     try:
-        await _bridge(hass).assign(msg["user_id"], msg["role_id"])
-        await hass.data[f"{DOMAIN}_users"].enforce_local(await hass.auth.async_get_user(msg["user_id"]))
+        _bridge(hass)
+        await hass.data[f"{DOMAIN}_users"].assign(msg["user_id"], msg["role_id"])
         connection.send_result(msg["id"], {})
     except ValueError as err:
         _error(connection, msg, err)
@@ -531,5 +554,29 @@ async def ws_sign_in_code(hass, connection, msg):
         code = hass.data[f"{DOMAIN}_codes"].create(user.id)
         _log(hass, connection, f"Showed a sign-in code for {user.name}")
         connection.send_result(msg["id"], {"path": f"{SIGN_IN_PATH}/{code}", "expires_in": OPEN_SECONDS})
+    except ValueError as err:
+        _error(connection, msg, err)
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "access_manager/uninstall", vol.Required("members"): vol.In(tuple(uninstall.CHOICES)),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_uninstall(hass, connection, msg):
+    """Remove Access Manager: members leave their roles for the group chosen, roles and Access's
+    files are deleted, then the integration entry is removed (see uninstall.py)."""
+    try:
+        bridge = _bridge(hass)
+        entry = next(iter(hass.config_entries.async_entries(DOMAIN)), None)
+        if entry is None:
+            raise ValueError("Access Manager is not set up.")
+        users = hass.data[f"{DOMAIN}_users"]
+        moved = await uninstall.release(hass, bridge, users, msg["members"])
+        await uninstall.forget(hass, [hass.data[f"{DOMAIN}_settings"].store, users.store,
+                                      hass.data[f"{DOMAIN}_history"].store])
+        _LOGGER.warning("Access Manager removed by %s", connection.user.name)
+        connection.send_result(msg["id"], {"moved": moved})
+        hass.async_create_task(hass.config_entries.async_remove(entry.entry_id))
     except ValueError as err:
         _error(connection, msg, err)

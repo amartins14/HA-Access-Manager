@@ -64,6 +64,12 @@ const NEW_ROLE_PROFILE = ['page', 'sign_out', 'language', 'region', 'browser'];
 // Features: history and activity of their own devices and Search only look. Assist controls
 // their devices, editing changes dashboards, and notifications are shared by everyone.
 const NEW_ROLE_FLAGS = ['history_data', 'activity_data', 'search'];
+// What members get when Access Manager is removed from the panel (see uninstall.py).
+const REMOVE_CHOICES = [
+  {value: 'off', label: 'Turned off', then: 'are turned off', sub: 'Their logins are turned off and signed out, and keep Read only for when you turn them back on.'},
+  {value: 'read_only', label: 'Read only', then: 'get Read only', sub: 'They see every device but can’t control anything.'},
+  {value: 'full', label: 'HA Default', then: 'get HA Default', sub: 'They see and control every device, like before Access Manager.'},
+];
 const FLAGS = FEATURES.flatMap(([, items]) => items.map(([flag]) => flag));
 const SHORT = {history_data: 'device history', activity_data: 'device activity', search: 'Search', assist: 'Assist',
   edit_dashboard: 'editing', notifications: 'notifications'};
@@ -1185,7 +1191,43 @@ class AccessManagerPanel extends HTMLElement {
             svg(ICONS.chevron, 'chev'));
         }),
         this.data.roles.length ? null : el('div', {class: 'empty'}, 'No roles yet. Create one to limit what a person sees.')),
+      this.renderRemove(),
     ];
+  }
+
+  // Remove Access Manager cleanly: members leave their roles for the group picked here first,
+  // since Home Assistant has no screen to change a role left behind.
+  renderRemove() {
+    const choice = this.removeChoice || 'off';
+    return this.section({title: 'Remove Access Manager',
+      sub: 'Everyone with a role leaves it, the roles and Access’s settings and history are deleted, and the integration is removed. Removing it from Settings → Devices & services instead keeps every role in force.'},
+      el('div', {class: 'row'},
+        el('div', {class: 'grow'}, el('div', {class: 'title'}, 'People with a role get')),
+        this.dropdown(choice, REMOVE_CHOICES, value => { this.removeChoice = value; this.render(); },
+          {label: 'What people with a role get', disabled: this.busy})),
+      el('div', {class: 'danger-zone'},
+        el('div', {class: 'grow'}, el('div', {class: 'sub'}, REMOVE_CHOICES.find(item => item.value === choice).sub)),
+        button('Remove Access Manager', {appearance: 'outlined', variant: 'danger', icon: ICONS.delete, disabled: this.busy,
+          onClick: () => this.uninstall(choice)})));
+  }
+
+  async uninstall(choice) {
+    const people = this.data.users.filter(user => this.data.roles.some(role => (user.group_ids || [user.role]).includes(role.id)));
+    const picked = REMOVE_CHOICES.find(item => item.value === choice);
+    if (!await this.ask({title: 'Remove Access Manager?',
+      text: `${people.length ? `These people leave their role and ${picked.then}:` : 'Nobody has a role now.'} Roles, settings and history are deleted. This can’t be undone.`,
+      items: people.map(user => user.name), confirm: 'Remove', danger: true})) return;
+    this.busy = true;
+    this.render();
+    try {
+      await this.call({type: 'access_manager/uninstall', members: choice});
+    } catch (err) {
+      this.busy = false;
+      this.say(err.message || 'Something went wrong.', true);
+      return;
+    }
+    await this.ask({title: 'Access Manager was removed', text: 'Its files stay in custom_components until you delete them or remove it in the Marketplace.', confirm: 'OK', cancel: false});
+    window.location.assign('/');
   }
 
   edit(role) {

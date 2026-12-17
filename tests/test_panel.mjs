@@ -306,6 +306,37 @@ assert.ok(!builtIn.attrs.role && !builtIn.attrs.tabindex, 'HA Default row is not
 assert.ok(!texts(panel.shadowRoot).some(t => t === 'Full access'), 'old name gone');
 console.log('Panel: HA Default listed read-only');
 
+// Remove Access Manager (Roles tab): asks first, naming who leaves a role; cancelling sends nothing.
+{
+  assert.ok(texts(panel.shadowRoot).includes('Remove Access Manager'), 'Remove section on the Roles tab');
+  const removeSent = [];
+  const before = panel._hass;
+  panel._hass = {callWS: async msg => { removeSent.push(msg); return {moved: []}; }};
+  const roleIds = panel.data.roles.map(role => role.id);
+  const cancelled = panel.uninstall('read_only');
+  await Promise.resolve();
+  assert.ok(asked && asked.danger && asked.text.includes('get Read only'), 'confirmation says what members get');
+  assert.deepEqual(asked.items, panel.data.users.filter(u => (u.group_ids || [u.role]).some(id => roleIds.includes(id))).map(u => u.name));
+  answer(false);
+  await cancelled;
+  assert.deepEqual(removeSent, [], 'cancel sends nothing');
+  const savedLocation = globalThis.window;
+  let went = null;
+  globalThis.window = {location: {assign: url => { went = url; }}, scrollTo() {}};
+  const removing = panel.uninstall('off');
+  await Promise.resolve();
+  answer(true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(removeSent, [{type: 'access_manager/uninstall', members: 'off'}]);
+  answer(true);  // "Access Manager was removed"
+  await removing;
+  assert.equal(went, '/', 'leaves the removed panel');
+  globalThis.window = savedLocation;
+  panel._hass = before;
+  panel.busy = false;
+  console.log('Panel: Remove Access Manager asks first and sends the choice');
+}
+
 // Devices and entities inside rooms: follow the room unless given their own level.
 panel.data.areas = [{id: 'living_room', name: 'Living room', count: 3, floor_id: null}];
 panel.data.floors = [];

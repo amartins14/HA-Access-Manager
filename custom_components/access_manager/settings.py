@@ -12,7 +12,7 @@ Sidebar pages and device data are separate: a role can keep a device's history i
 popup without the History page. Without the data, though, the page cannot work, so turning
 data off also removes its page.
 """
-from homeassistant.helpers.storage import Store
+from .storage import AccessStore
 
 from .access_window import clean_duration
 from .limits import clean_limits
@@ -51,10 +51,14 @@ def _stored_limits(value):
 
 class RoleSettings:
     def __init__(self, hass):
-        self._store = Store(hass, 1, "access_manager.roles")
+        self._store = AccessStore(hass, "access_manager.roles")
         self._roles = {}
         self._hidden_users = set()
         self._default_role = None  # Role new users get; None = HA's own default (HA Default).
+
+    @property
+    def store(self):
+        return self._store
 
     async def load(self):
         data = await self._store.async_load() or {}
