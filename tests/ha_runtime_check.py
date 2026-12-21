@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from homeassistant import config_entries
 from homeassistant.auth import auth_manager_from_config
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 
 from custom_components.access_manager.auth_bridge import AuthBridge
@@ -1564,6 +1565,48 @@ async def check_core_gate(hass, bridge, admin, settings, living_room, bedroom):
     entities.async_update_entity(bedroom, labels=set())
 
 
+async def check_hide_user(hass, bridge, admin):
+    """Hiding a user round-trips while Access is on, and says so plainly while it is disabled."""
+    from custom_components.access_manager import ws_hide_user
+    websocket_api.async_register_command(hass, ws_hide_user)
+    handler, schema = hass.data["websocket_api"]["access_manager/hide_user"]
+    member = await hass.auth.async_create_user("Hidden flag", group_ids=[FULL_ACCESS])
+
+    async def hide(user, hidden):
+        connection = Connection(user)
+        connection.async_handle_exception = lambda msg, err: (_ for _ in ()).throw(err)
+        errors = []
+        send_error = connection.send_error
+        connection.send_error = lambda msg_id, code, text: (errors.append(text), send_error(msg_id, code, text))
+        handler(hass, connection, schema({"id": 9, "type": "access_manager/hide_user",
+                                          "user_id": member.id, "hidden": hidden}))
+        await hass.async_block_till_done(wait_background_tasks=True)
+        (reply,) = connection.sent
+        return reply, errors
+
+    settings = RoleSettings(hass)
+    await settings.load()
+    hass.data.update({"access_manager": bridge, "access_manager_settings": settings})
+    for hidden in (True, False):
+        reply, _errors = await hide(admin, hidden)
+        assert reply["success"] and reply["result"] == {}, reply
+        assert (member.id in settings.hidden_users) is hidden, settings.hidden_users
+    try:
+        await hide(member, True)
+    except Unauthorized:
+        pass
+    else:
+        raise AssertionError("a non-admin hid a user")
+    assert member.id not in settings.hidden_users
+    # Disabled: unloading the entry drops these.
+    for key in ("access_manager", "access_manager_settings"):
+        hass.data.pop(key)
+    reply, errors = await hide(admin, True)
+    assert reply == {"id": 9, "success": False, "error": "access_manager_error"}, reply
+    assert errors == ["Access Manager is disabled."], errors
+    await hass.auth.async_remove_user(member)
+
+
 async def main():
     with TemporaryDirectory() as directory:
         hass = HomeAssistant(directory)
@@ -1914,6 +1957,7 @@ async def main():
             await check_compat(hass)
             await check_role_local(hass, bridge, admin)
             await check_default_role(hass, bridge, admin)
+            await check_hide_user(hass, bridge, admin)
             await check_password_migration(hass, bridge)
             await check_limits(hass, bridge, admin, living_room)
             await check_sign_in(hass, bridge, admin)

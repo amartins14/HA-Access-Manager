@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.21.9
+
+Released 2026-12-21.
+
+- **Clearer message when Access Manager is disabled.** Hiding or unhiding a user while Access
+  Manager is turned off now replies "Access Manager is disabled." instead of failing with an
+  unexplained error.
+
 ## 0.21.8
 
 Released 2026-12-21.
