@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.21.1
+
+- **Safer defaults for saving roles and users.** If a request to save a role leaves out a
+  setting, it now falls back to *off* rather than on: notifications, Assist and editing
+  dashboards are off, and the other three (history, Activity, search) follow what a brand-new
+  role starts with. Saving a user now needs a role to be named; it no longer quietly gives
+  full access. The Access panel always sends everything, so nothing changes there.
+
 ## 0.21.0
 
 - **Allowed actions per role.** Since 0.20.0, members can't run actions that don't act on a
