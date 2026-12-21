@@ -29,9 +29,9 @@ def load():
 settings = load()
 
 
-def user(groups, admin=False):
-    return SimpleNamespace(is_admin=admin, groups=[SimpleNamespace(id=g, system_generated=g.startswith("system-"))
-                                                   for g in groups])
+def user(groups, admin=False, system=False):
+    return SimpleNamespace(is_admin=admin, system_generated=system, groups=[
+        SimpleNamespace(id=g, system_generated=g.startswith("system-")) for g in groups])
 
 
 class NoGroupTests(unittest.TestCase):
@@ -55,7 +55,7 @@ class NoGroupTests(unittest.TestCase):
 
     def test_others_stay_unrestricted(self):
         for other in (user([], admin=True), user(["system-admin"], admin=True), user(["system-users"]),
-                      user(["a", "b"]), None):
+                      user(["a", "b"]), user([], system=True), None):
             self.assertIsNone(self.s.for_user(other))
             self.assertTrue(self.s.allows_page(other, "home"))
             self.assertTrue(self.s.allows_action(other, "notify.notify"))

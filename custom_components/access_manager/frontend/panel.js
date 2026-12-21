@@ -639,8 +639,12 @@ class AccessManagerPanel extends HTMLElement {
 
   roleName(id) {
     if (id === this.data.full_access) return HA_DEFAULT;
-    if (id === 'none') return NO_GROUP;
-    return this.data.roles.find(role => role.id === id)?.name || id;
+    return this.data.roles.find(role => role.id === id)?.name || (id === 'none' ? NO_GROUP : id);
+  }
+
+  // In no group at all; a role made before 0.21.3 can have the id 'none' too.
+  inNoGroup(user) {
+    return user.role === 'none' && !user.admin && !user.group_ids?.length;
   }
 
   members(roleId) {
@@ -795,7 +799,7 @@ class AccessManagerPanel extends HTMLElement {
     const personRow = user => {
       const isHidden = hiddenIds.has(user.id);
       // The row only names the role; it's changed in the user's editor (Access tab), where saving asks first.
-      const sub = [user.role === 'mixed' ? 'In several groups' : user.role === 'none' ? 'No access until you assign a role' : '', inShared(user) && !isHidden ? '' : this.belongsLine(user)].filter(Boolean).join(' · ');
+      const sub = [user.role === 'mixed' ? 'In several groups' : this.inNoGroup(user) ? 'No access until you assign a role' : '', inShared(user) && !isHidden ? '' : this.belongsLine(user)].filter(Boolean).join(' · ');
       const label = isHidden ? `Show ${user.name} in People` : `Move ${user.name} to Hidden users`;
       const stop = event => event.stopPropagation();  // The hide button inside a row doesn't open the user.
       return el('div', {class: 'row person clickable', tabindex: '0', role: 'button', 'aria-label': `Edit ${user.name}`,
@@ -807,7 +811,7 @@ class AccessManagerPanel extends HTMLElement {
           this.userChips(user)),
         iconButton({path: isHidden ? ICONS.eye : ICONS.eyeOff, label, disabled: this.busy,
           onClick: e => { stop(e); setHidden(user, !isHidden); }}),
-        el('span', {class: 'badge'}, user.role === 'mixed' ? 'Several groups' : this.roleName(user.role)),
+        el('span', {class: 'badge'}, user.role === 'mixed' ? 'Several groups' : this.inNoGroup(user) ? NO_GROUP : this.roleName(user.role)),
         svg(ICONS.chevron, 'chev'));
     };
     const open = this.hiddenOpen;
@@ -865,7 +869,7 @@ class AccessManagerPanel extends HTMLElement {
 
   // Users in no group: HA gives them no entity access, so Access treats them as a role with no grants.
   noGroupNotice() {
-    const people = this.data.users.filter(user => user.role === 'none' && !user.admin);
+    const people = this.data.users.filter(user => this.inNoGroup(user));
     if (!people.length) return null;
     return el('div', {class: 'notice', role: 'status'},
       el('div', {class: 'title'}, `${plural(people.length, 'user', 'users')} in no group, with no access`),
@@ -907,8 +911,8 @@ class AccessManagerPanel extends HTMLElement {
     this.editingUser = user
       ? {id: user.id, name: user.name, username: user.username || '', hadLogin: Boolean(user.username),
          password: '', changePassword: false, require: !!user.must_change_password, admin: user.admin, owner: user.owner,
-         self: user.self, local_only: user.local_only, enabled: user.enabled, mixed: user.role === 'mixed', noGroup: user.role === 'none',
-         role: user.admin || user.role === 'mixed' ? full : user.role === 'none' ? '' : user.role,
+         self: user.self, local_only: user.local_only, enabled: user.enabled, mixed: user.role === 'mixed', noGroup: this.inNoGroup(user),
+         role: user.admin || user.role === 'mixed' ? full : this.inNoGroup(user) ? '' : user.role,
          starts: toLocalInput(user.starts_at), ends: toLocalInput(user.ends_at), temporary: !!user.temporary_password,
          person_id: user.person_id, person_trackers: user.person_trackers || 0,
          picture: user.belongs_to ? null : user.picture || null,  // Another login shows its person's picture: not theirs to change.

@@ -174,7 +174,8 @@ class RoleSettings:
         if user is None or user.is_admin:
             return None
         if not user.groups:
-            return self.get("")  # Never a stored role id: the new-role defaults.
+            # Never a stored role id: the new-role defaults. HA's own system users are left alone.
+            return None if user.system_generated else self.get("")
         if len(user.groups) != 1:
             return None
         group = user.groups[0]

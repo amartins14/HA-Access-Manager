@@ -669,6 +669,11 @@ const savingPages = panel.save(panel.editing);
 await new Promise(r => setTimeout(r, 0));
 if (asked) answer(true);
 await savingPages; await new Promise(r => setTimeout(r, 10));
+// The server defaults omitted flags to off, so the panel must send all six explicitly.
+for (const flag of ['history_data', 'activity_data', 'notifications', 'assist', 'search', 'edit_dashboard']) {
+  assert.equal(typeof limitCalls.find(m => m.type === 'access_manager/save_role')[flag], 'boolean', `${flag} sent`);
+}
+assert.ok(tempCalls.every(m => m.type !== 'access_manager/save_user' || typeof m.role_id === 'string'), 'role_id sent');
 const savedPages = limitCalls.find(m => m.type === 'access_manager/save_role');
 assert.deepEqual(savedPages.pages, panel.data.pages.map(page => page.url_path), 'all pages saved as a list');
 assert.ok(!savedPages.profile.includes('tokens') && !savedPages.profile.includes('theme') && savedPages.profile.includes('page'));
@@ -899,6 +904,19 @@ console.log('Panel: "?" help, no browser tooltips or native controls, two-column
   panel._hass = {callWS: async msg => { calls.push(msg.type); return {}; }};
   await panel.saveUser(panel.editingUser);
   assert.ok(!calls.includes('access_manager/save_user'), 'no save without picking a role');
+  panel.editingUser.admin = true;  // An administrator needs no role; the server still requires a string.
+  let saved;
+  const data = panel.data;  // Saving reloads the panel's data.
+  panel.ask = async () => true;
+  panel._hass = {callWS: async msg => { if (msg.type === 'access_manager/save_user') saved = msg; return data; }};
+  await panel.saveUser(panel.editingUser);
+  assert.equal(saved?.admin, true);
+  assert.equal(saved.role_id, '');
+  delete panel.ask;
+  // A role made before 0.21.3 can have the id 'none': its members do have a role.
+  const legacy = {id: 'u10', name: 'Legacy', role: 'none', group_ids: ['none'], admin: false};
+  assert.equal(panel.inNoGroup(legacy), false);
+  assert.equal(panel.inNoGroup({...legacy, group_ids: []}), true);
   panel.data.users = panel.data.users.filter(user => user.id !== 'u9');
   panel.editingUser = null;
   console.log('Panel: users in no group');

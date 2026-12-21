@@ -13,6 +13,8 @@ LEVELS = (NONE, READ, CONTROL)
 SYSTEM_PREFIX = "system-"
 FULL_ACCESS = "system-users"  # HA's built-in non-admin group: every entity.
 MANAGED_KEYS = {"area_ids", "entity_ids"}
+# What AuthBridge.users() reports for a user in no group or in several; new_role_id never uses them.
+PSEUDO_ROLES = {"none", "mixed"}
 
 
 def _grant(level):
@@ -67,12 +69,13 @@ def clean_name(name):
 
 
 def new_role_id(name, existing_ids):
-    """Stable, readable group id such as `guest-access`, never colliding with HA's own."""
+    """Stable, readable group id such as `guest-access`, never colliding with HA's own
+    or with a pseudo-role."""
     base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "role"
     if base.startswith(SYSTEM_PREFIX):
         base = "role-" + base
     candidate, number = base, 2
-    while candidate in existing_ids:
+    while candidate in existing_ids or candidate in PSEUDO_ROLES:
         candidate, number = f"{base}-{number}", number + 1
     return candidate
 

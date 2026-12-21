@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.21.2
+## 0.21.3
 
 - **Users in no group show as “No group – no access”.** A user who belongs to no group (and isn't an
   administrator) was listed as *HA Default*, as if they had full access. Home Assistant gives them
@@ -9,6 +9,28 @@
 - **They get what a brand-new role gets.** Page, feature, profile, action and integration limits
   didn't apply to users in no group. They now have no pages, no allowed actions and only the
   features a new role starts with, until you give them a role. Diagnostics count them separately.
+- **A role named “None” or “Mixed” is a normal role.** New ones get a different internal id, so
+  Access can't mistake their members for users in no group or in several. Existing ones keep
+  their id, and their *Local network only* setting is applied like any other role's.
+
+## 0.21.2
+
+- **Security fix: Show only could let members change things.** It treated any command of an
+  integration as a read if its name merely started with a read word, so a member could run one
+  such as `get_reset` or `list_send`. The whole name after `<integration>/` must now be a listed
+  read: `subscribe`, `get`, `list`, `info`, `status`, `fetch`, `load`, `read`, `view`, `search`,
+  `config`, `get_config`, `get_info`, `get_layout`, `get_settings` or `get_status`. Upgrade if a
+  role has an integration on Show only.
+- **Upgrading:** a read with any other name (`get_items`, say) is now refused for Show only, so
+  part of an integration's display may stop showing for members.
+
+## 0.21.1
+
+- **Safer defaults for saving roles and users.** If a request to save a role leaves out a
+  setting, it now falls back to *off* rather than on: notifications, Assist and editing
+  dashboards are off, and the other three (history, Activity, search) follow what a brand-new
+  role starts with. Saving a user now needs a role to be named; it no longer quietly gives
+  full access. The Access panel always sends everything, so nothing changes there.
 
 ## 0.21.0
 
