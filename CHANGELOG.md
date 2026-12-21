@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.21.3
+## 0.21.4
 
 - **Users in no group show as “No group – no access”.** A user who belongs to no group (and isn't an
   administrator) was listed as *HA Default*, as if they had full access. Home Assistant gives them
@@ -12,6 +12,15 @@
 - **A role named “None” or “Mixed” is a normal role.** New ones get a different internal id, so
   Access can't mistake their members for users in no group or in several. Existing ones keep
   their id, and their *Local network only* setting is applied like any other role's.
+
+## 0.21.3
+
+- **Show only no longer counts `load` and `config` as reads.** A command named just `load` or
+  `config` after `<integration>/` can change something, so members with that integration on
+  Show only are now refused it. `get_config` and the other listed reads still work, and capital
+  letters in a name no longer matter.
+- **Upgrading:** if part of an integration's display relied on `load` or `config`, it may stop
+  showing for members with Show only.
 
 ## 0.21.2
 

@@ -13,7 +13,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.21.3-18BCF2?style=for-the-badge" alt="Version 0.21.3">
+  <img src="https://img.shields.io/badge/version-0.21.4-18BCF2?style=for-the-badge" alt="Version 0.21.4">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
   <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -344,9 +344,9 @@ are never refused here.
 
 - **On** also lets members run the integration's own actions that target no entity.
 - **Show only** allows the integration's commands whose action (the part after
-  `<integration>/`) is exactly `subscribe`, `get`, `list`, `info`, `status`, `fetch`, `load`,
-  `read`, `view`, `search`, `config`, `get_config`, `get_info`, `get_layout`, `get_settings` or
-  `get_status`, and GET requests to its endpoints; any other command is refused, including
+  `<integration>/`) is exactly `subscribe`, `get`, `list`, `info`, `status`, `fetch`, `read`,
+  `view`, `search`, `get_config`, `get_info`, `get_layout`, `get_settings` or `get_status`
+  (in any letter case), and GET requests to its endpoints; any other command is refused, including
   other names that start with one of these. If members need a read with another name, the
   integration has to be **On**, which also lets them change things. Native buttons that a
   script adds to the sidebar's header are hidden unless an integration is fully **On**.

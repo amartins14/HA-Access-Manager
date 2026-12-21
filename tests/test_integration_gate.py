@@ -39,8 +39,24 @@ class ShowOnlyTests(unittest.TestCase):
 
     def test_reads_pass(self):
         for action in ("subscribe", "get", "list", "info", "status", "get_config", "get_layout",
-                       "get_settings"):
+                       "get_settings", "GET", "Get_Layout"):
             self.assertFalse(self.refused(f"d/{action}"), action)
+
+    def test_plain_subscribe_is_a_read(self):
+        self.assertTrue(gate.reads_only("d/subscribe"))
+
+    def test_get_config_is_a_read(self):
+        self.assertTrue(gate.reads_only("d/get_config"))
+
+    def test_config_update_is_not_a_read(self):
+        self.assertFalse(gate.reads_only("d/config_update"))
+
+    def test_load_x_is_not_a_read(self):
+        self.assertFalse(gate.reads_only("d/load_x"))
+
+    def test_load_and_config_are_not_read_verbs(self):
+        for action in ("load", "config", "LOAD", "Config"):
+            self.assertTrue(self.refused(f"d/{action}"), action)
 
     def test_writes_are_refused(self):
         for action in ("save", "set", "delete", "update", "reset", "send", "set_layout", "layout/save",
@@ -50,7 +66,7 @@ class ShowOnlyTests(unittest.TestCase):
     def test_custom_names_with_a_read_prefix_are_refused(self):
         for action in ("get_reset", "list_send", "read_trigger", "get_and_clear", "get_layout_save",
                        "get_layout/save", "get/reset", "subscribe_reset", "status_set", "get_", "getter",
-                       "GET", "get-reset"):
+                       "list_then_reset", "get_and_set", "Get_Reset", "get-reset"):
             self.assertTrue(self.refused(f"d/{action}"), action)
 
     def test_names_without_an_action_are_refused(self):
