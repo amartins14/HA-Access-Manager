@@ -15,12 +15,29 @@ mkdir "$root/install-lock" || { echo 'Another Access Manager install is active' 
 trap 'rmdir "$root/install-lock"' EXIT
 printf '%s  %s\n' "$expected" "$archive" | sha256sum -c -
 version=$(ha core info --raw-json | jq -r '.data.version')
-# The auth bridge relies on HA internals; only run on releases it was checked against.
-case "$version" in 2026.10.*|2026.11.*) ;; *) echo "Unsupported HA $version; verify auth internals first" >&2; exit 1;; esac
 mkdir -p "$backup/staged"
 unzip -q "$archive" -d "$backup/staged"
 (cd "$backup/staged" && sha256sum -c SHA256SUMS)
 [ -f "$backup/staged/custom_components/access_manager/manifest.json" ] || exit 1
+refuse() {
+    echo "$1" >&2
+    rm -rf "$backup/staged"
+    rmdir "$backup"
+    exit 1
+}
+# The auth bridge relies on HA internals; only run on the release lines this package was checked
+# against: TESTED in its compat.py, a one-line tuple of "year.month" strings.
+tested=$(sed -n 's/^TESTED *= *(\([^)]*\)).*/\1/p' "$backup/staged/custom_components/access_manager/compat.py" |
+    grep -oE "[0-9]+\.[0-9]+" || true)
+[ -n "$tested" ] || refuse 'Cannot read the tested HA versions from the package; not installing'
+supported=false
+accepted=
+for line in $tested; do
+    accepted="$accepted $line.*"
+    case "$version" in "$line".*) supported=true;; esac
+done
+# $accepted holds patterns to print, so it is only ever expanded inside quotes.
+[ "$supported" = true ] || refuse "Unsupported HA $version (this package accepts:$accepted); verify auth internals first"
 had_previous=false
 if [ -e "$target" ]; then
     [ -d "$target" ] && [ ! -L "$target" ] || exit 1
