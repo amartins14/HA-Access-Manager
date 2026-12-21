@@ -977,7 +977,11 @@ async def check_integration_gate(hass, bridge, admin, settings):
     assert not member("easy_sidebar_pro/save")["success"], "saving is refused"
     handlers["easy_sidebar_pro/default/set"] = (custom("custom_components.easy_sidebar_pro.websocket", "d"), False)
     handlers["easy_sidebar_pro/collapsed"] = (custom("custom_components.easy_sidebar_pro.websocket", "c"), False)
-    for command in ("easy_sidebar_pro/default/set", "easy_sidebar_pro/collapsed"):
+    for name in ("get_layout", "get_reset", "list_send"):
+        handlers[f"easy_sidebar_pro/{name}"] = (custom("custom_components.easy_sidebar_pro.websocket", name), False)
+    assert member("easy_sidebar_pro/get_layout")["success"], "a listed read"
+    for command in ("easy_sidebar_pro/default/set", "easy_sidebar_pro/collapsed",
+                    "easy_sidebar_pro/get_reset", "easy_sidebar_pro/list_send"):
         assert not member(command)["success"], command
     assert not member("browser_mod_connect")["success"]
     assert (await rest(guest)).status == 200, "GET allowed with show only"
@@ -988,8 +992,8 @@ async def check_integration_gate(hass, bridge, admin, settings):
     assert settings.get(role_id)["integrations_read"] == [], "On wins over show only"
     assert settings.popup_access(guest)["sidebar_tools"] is True
     await settings.set(role_id, [], True)
-    for command in ("easy_sidebar_pro/default/set", "easy_sidebar_pro/collapsed"):
-        handlers.pop(command, None)
+    for name in ("default/set", "collapsed", "get_layout", "get_reset", "list_send"):
+        handlers.pop(f"easy_sidebar_pro/{name}", None)
     restore()
     assert member("easy_sidebar_pro/save")["success"], "dispatch hook not removed"
     assert (await rest(guest)).status == 200, "REST route not restored"

@@ -16,8 +16,9 @@ edit pencil only once its own `subscribe` command answers. Whatever such a scrip
 Home Assistant's own commands is checked like anything else the member does.
 
 Each integration is Off, Show only or On for a role. Show only lets members read: commands
-named like a read (`<domain>/subscribe`, `<domain>/get_layout`, `<domain>/list`...; see READ) and
-GET requests to its endpoints. Anything else, saving or changing something, is refused. That
+whose whole action is a listed read (`<domain>/subscribe`, `<domain>/get_layout`,
+`<domain>/list`...; see READ) and GET requests to its endpoints. Any other command is refused,
+even one that starts like a read, since a name can't show what a custom command does. That
 keeps, say, the sidebar layout an admin set for everyone in Easy Sidebar Pro, without its editor.
 
 Which integration a command belongs to: Home Assistant's built-in commands are named after
@@ -41,17 +42,20 @@ from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 NOT_ALLOWED = "Not available for your role"
-# Show only: the action of a command (the part after its integration's name) must start with one
-# of these words. Anything else is taken to change something and refused.
-READ = ("subscribe", "get", "list", "info", "status", "fetch", "load", "read", "view", "search", "config")
+# Show only: the action of a command (everything after its integration's name) must be exactly
+# one of these. Anything else is taken to change something and refused. Never match by prefix:
+# `get_reset` or `list_send` would pass. Add a longer name only as a whole entry.
+READ = frozenset({
+    "subscribe", "get", "list", "info", "status", "fetch", "load", "read", "view", "search", "config",
+    "get_config", "get_info", "get_layout", "get_settings", "get_status"})
 READ_METHODS = frozenset({"GET", "HEAD"})
 
 
 def reads_only(command):
-    """Whether a command's name says it only reads, e.g. easy_sidebar_pro/subscribe."""
-    action = command.split("/", 1)[1] if "/" in command else ""
-    first = action.replace("/", "_").split("_", 1)[0].lower()
-    return first in READ
+    """Whether a command is classified as a read, e.g. easy_sidebar_pro/subscribe."""
+    return "/" in command and command.split("/", 1)[1] in READ
+
+
 DISPATCH = "websocket_api ActiveConnection.async_handle"
 # HA's own command prefixes that aren't a built-in integration's folder name.
 CORE_PREFIXES = frozenset({"condition_platforms", "config_entries", "entity", "generic_camera", "integration",
