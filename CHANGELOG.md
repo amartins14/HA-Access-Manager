@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.21.6
+
+Released 2026-12-21.
+
+- **`tools/install.sh` installs on Home Assistant 2026.12.** It still refused it, although Access
+  Manager is tested there. The script now takes the accepted versions from the tested list inside
+  the package you install, so the two stay the same. On any other version it still refuses, names
+  the versions it accepts, and leaves your installation as it was.
+
 ## 0.21.2
 
 - **Security fix: Show only could let members change things.** It treated any command of an

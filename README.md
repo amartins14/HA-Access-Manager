@@ -13,7 +13,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.21.2-18BCF2?style=for-the-badge" alt="Version 0.21.2">
+  <img src="https://img.shields.io/badge/version-0.21.6-18BCF2?style=for-the-badge" alt="Version 0.21.6">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
   <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -104,8 +104,9 @@ Marketplace, the same steps work in [HACS](https://hacs.xyz); the button above o
 
 Copy `custom_components/access_manager` into `/config/custom_components/` and restart, then add
 the integration as in step 3. Over SSH, `tools/install.sh <zip> <sha256>` does this with a
-checksum check, a version gate and automatic rollback (backups in `/config/access_manager_install`,
-or `ACCESS_MANAGER_HOME`); `python tools/package.py` builds the zip.
+checksum check, a version gate (only the Home Assistant release lines the package was tested on)
+and automatic rollback (backups in `/config/access_manager_install`, or `ACCESS_MANAGER_HOME`);
+`python tools/package.py` builds the zip.
 
 Installing changes no user, and HA's own groups keep working as before. Existing custom groups,
 such as a hand-made `guest-access`, show up as roles; until you open and save one, its members
