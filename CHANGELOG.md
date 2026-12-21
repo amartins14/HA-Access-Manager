@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.21.6
+## 0.21.7
 
 Released 2026-12-21.
 
@@ -11,9 +11,18 @@ Released 2026-12-21.
   contents of the `access_manager` folder, without the README. `tools/install.sh` installs it, and
   still installs the older `access-manager-<version>.zip` if you need to go back.
 - **Installing from the default branch is no longer offered**, since a branch has no release zip.
-- **Older versions:** 0.21.5 and earlier still install from their source. Updating from them and
+- **Older versions:** 0.21.6 and earlier still install from their source. Updating from them and
   going back to them works, but HACS may fail on a first download of one: download the latest
   release first, then pick the older version.
+
+## 0.21.6
+
+Released 2026-12-21.
+
+- **`tools/install.sh` installs on Home Assistant 2026.12.** It still refused it, although Access
+  Manager is tested there. The script now takes the accepted versions from the tested list inside
+  the package you install, so the two stay the same. On any other version it still refuses, names
+  the versions it accepts, and leaves your installation as it was.
 
 ## 0.21.5
 

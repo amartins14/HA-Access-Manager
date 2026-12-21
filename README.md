@@ -13,7 +13,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.21.6-18BCF2?style=for-the-badge" alt="Version 0.21.6">
+  <img src="https://img.shields.io/badge/version-0.21.7-18BCF2?style=for-the-badge" alt="Version 0.21.7">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
   <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -108,9 +108,10 @@ Extract `access-manager.zip` from a
 folder first), restart, then add the integration as in step 3. `sha256sum -c SHA256SUMS`, run in
 that folder, checks the extracted files; the Marketplace and HACS install the same zip but don't
 run this check. Over SSH, `tools/install.sh <zip> <sha256>` installs the zip with a checksum
-check, a version gate and automatic rollback (backups in `/config/access_manager_install`, or
-`ACCESS_MANAGER_HOME`), where `<sha256>` is the zip's own hash, which GitHub shows beside the
-release asset. `python tools/package.py` builds the zip from source.
+check, a version gate (only the Home Assistant release lines the package was tested on) and
+automatic rollback (backups in `/config/access_manager_install`, or `ACCESS_MANAGER_HOME`), where
+`<sha256>` is the zip's own hash, which GitHub shows beside the release asset.
+`python tools/package.py` builds the zip from source.
 
 Installing changes no user, and HA's own groups keep working as before. Existing custom groups,
 such as a hand-made `guest-access`, show up as roles; until you open and save one, its members
@@ -427,8 +428,8 @@ off. If HA's auth storage itself changed, setup stops instead, and existing role
   popups, notifications) goes back to HA's defaults until it's enabled again.
 - **Upgrade or roll back:** update from Settings → Updates (Marketplace, or HACS on 2026.10), pick
   another version in the Marketplace, or rerun `install.sh` with the new or previous package
-  (`access-manager.zip`, or `access-manager-<version>.zip` up to 0.21.5); it keeps the replaced
-  files. In HACS, a first download of 0.21.5 or older may fail: download the latest release
+  (`access-manager.zip`, or `access-manager-<version>.zip` up to 0.21.6); it keeps the replaced
+  files. In HACS, a first download of 0.21.6 or older may fail: download the latest release
   first, then pick the older version.
 - **Uninstall:** use **Roles → Remove Access Manager**. Pick what people with a role get
   (their login turned off, *Read only*, or *HA Default*); Access moves them out of their roles,
