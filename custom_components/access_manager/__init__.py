@@ -249,12 +249,10 @@ def _log(hass, connection, text, changes=None):
 def _role_name(hass, role_id):
     if role_id == FULL_ACCESS:
         return "HA Default"
-    if role_id == "mixed":
-        return "several groups"
     try:
         return _bridge(hass).role(role_id).name or role_id
     except ValueError:
-        return role_id
+        return {"mixed": "several groups", "none": "No group"}.get(role_id, role_id)
 
 
 def _role_snapshot(hass, role_id):

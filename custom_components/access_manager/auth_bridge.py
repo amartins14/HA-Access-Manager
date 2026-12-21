@@ -15,6 +15,9 @@ from .roles import FULL_ACCESS, SYSTEM_PREFIX, build_policy, clean_name, new_rol
 
 _LOGGER = logging.getLogger(__name__)
 
+# Pseudo-role of a non-admin user in no auth group: HA gives them no entity access.
+NONE = "none"
+
 
 class Incompatible(Exception):
     """HA's auth internals differ from the tested shape."""
@@ -95,11 +98,20 @@ class AuthBridge:
             group_ids = [group.id for group in user.groups]
             login = next((cred.data.get("username") for cred in user.credentials
                           if cred.auth_provider_type == "homeassistant"), None)
+            admin = user.is_owner or GROUP_ID_ADMIN in group_ids
+            if len(group_ids) == 1:
+                role = group_ids[0]
+            elif not group_ids:
+                # HA merges a user's group policies: no group means no entity access, unless
+                # the user is the owner.
+                role = FULL_ACCESS if admin else NONE
+            else:
+                role = "mixed"
             result.append({
                 "id": user.id, "name": user.name or "Unnamed user", "active": user.is_active,
                 "username": login, "local_only": user.local_only,
-                "admin": user.is_owner or GROUP_ID_ADMIN in group_ids, "owner": user.is_owner,
-                "role": group_ids[0] if len(group_ids) == 1 else (FULL_ACCESS if not group_ids else "mixed"),
+                "admin": admin, "owner": user.is_owner,
+                "role": role,
                 "group_ids": group_ids,
             })
         return sorted(result, key=lambda user: (not user["admin"], user["name"].lower()))

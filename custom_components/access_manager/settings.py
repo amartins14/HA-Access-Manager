@@ -169,8 +169,14 @@ class RoleSettings:
                                       "default_role": self._default_role})
 
     def for_user(self, user):
-        """Settings for a user whose only group is a manager role; None for everyone else."""
-        if user is None or user.is_admin or len(user.groups) != 1:
+        """Settings for a user whose only group is a manager role; None for everyone else.
+        A non-admin in no group has no entity access in HA, so they get what an unsaved role gets."""
+        if user is None or user.is_admin:
+            return None
+        if not user.groups:
+            # Never a stored role id: the new-role defaults. HA's own system users are left alone.
+            return None if user.system_generated else self.get("")
+        if len(user.groups) != 1:
             return None
         group = user.groups[0]
         if group.system_generated or group.id.startswith(SYSTEM_PREFIX):

@@ -103,6 +103,7 @@ const ICONS = {
 // HA's built-in non-admin group ("Users"): every entity, every non-admin page. Shown as a
 // read-only role; it can't be edited or deleted because HA defines it in code.
 const HA_DEFAULT = 'HA Default';
+const NO_GROUP = 'No group – no access';
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const DURATION_UNITS = [['hours', 'hours', 1], ['days', 'days', 24], ['weeks', 'weeks', 168]];
 const STATUS_TEXT = {active: 'Active', disabled: 'Disabled', scheduled: 'Scheduled', expired: 'Expired'};
@@ -638,11 +639,16 @@ class AccessManagerPanel extends HTMLElement {
 
   roleName(id) {
     if (id === this.data.full_access) return HA_DEFAULT;
-    return this.data.roles.find(role => role.id === id)?.name || id;
+    return this.data.roles.find(role => role.id === id)?.name || (id === 'none' ? NO_GROUP : id);
+  }
+
+  // In no group at all; a role made before 0.21.5 can have the id 'none' too.
+  inNoGroup(user) {
+    return user.role === 'none' && !user.admin && !user.group_ids?.length;
   }
 
   members(roleId) {
-    return this.data.users.filter(user => !user.admin && user.role === roleId);
+    return this.data.users.filter(user => !user.admin && user.role === roleId && !this.inNoGroup(user));
   }
 
   // The rooms in which a role sees anything, counting a Hidden room with a visible device in it.
@@ -793,7 +799,7 @@ class AccessManagerPanel extends HTMLElement {
     const personRow = user => {
       const isHidden = hiddenIds.has(user.id);
       // The row only names the role; it's changed in the user's editor (Access tab), where saving asks first.
-      const sub = [user.role === 'mixed' ? 'In several groups' : '', inShared(user) && !isHidden ? '' : this.belongsLine(user)].filter(Boolean).join(' · ');
+      const sub = [user.role === 'mixed' ? 'In several groups' : this.inNoGroup(user) ? 'No access until you assign a role' : '', inShared(user) && !isHidden ? '' : this.belongsLine(user)].filter(Boolean).join(' · ');
       const label = isHidden ? `Show ${user.name} in People` : `Move ${user.name} to Hidden users`;
       const stop = event => event.stopPropagation();  // The hide button inside a row doesn't open the user.
       return el('div', {class: 'row person clickable', tabindex: '0', role: 'button', 'aria-label': `Edit ${user.name}`,
@@ -805,13 +811,14 @@ class AccessManagerPanel extends HTMLElement {
           this.userChips(user)),
         iconButton({path: isHidden ? ICONS.eye : ICONS.eyeOff, label, disabled: this.busy,
           onClick: e => { stop(e); setHidden(user, !isHidden); }}),
-        el('span', {class: 'badge'}, user.role === 'mixed' ? 'Several groups' : this.roleName(user.role)),
+        el('span', {class: 'badge'}, user.role === 'mixed' ? 'Several groups' : this.inNoGroup(user) ? NO_GROUP : this.roleName(user.role)),
         svg(ICONS.chevron, 'chev'));
     };
     const open = this.hiddenOpen;
     const toggle = () => { this.hiddenOpen = !this.hiddenOpen; this.render(); };
     const ending = this.endingNotice();
     return [
+      this.noGroupNotice(),
       this.temporaryNotice(),
       el('div', {class: 'listhead end'},
         button('New user', {icon: ICONS.plus, onClick: () => this.editUser(null)})),
@@ -860,6 +867,17 @@ class AccessManagerPanel extends HTMLElement {
     ];
   }
 
+  // Users in no group: HA gives them no entity access, so Access treats them as a role with no grants.
+  noGroupNotice() {
+    const people = this.data.users.filter(user => this.inNoGroup(user));
+    if (!people.length) return null;
+    return el('div', {class: 'notice', role: 'status'},
+      el('div', {class: 'title'}, `${plural(people.length, 'user', 'users')} in no group, with no access`),
+      el('div', {class: 'sub'}, 'They can’t see or control anything until they have a role.'),
+      people.map(user => el('div', {class: 'row nowrap'}, el('div', {class: 'grow'}, el('div', {class: 'title'}, user.name)),
+        button('Assign a role', {onClick: () => { this.editUser(user); this.editingUser.tab = 'access'; this.render(); }}))));
+  }
+
   // People still signing in with a password set in Access (also listed in HA's Repairs).
   temporaryNotice() {
     const people = this.data.users.filter(user => user.temporary_password);
@@ -893,14 +911,14 @@ class AccessManagerPanel extends HTMLElement {
     this.editingUser = user
       ? {id: user.id, name: user.name, username: user.username || '', hadLogin: Boolean(user.username),
          password: '', changePassword: false, require: !!user.must_change_password, admin: user.admin, owner: user.owner,
-         self: user.self, local_only: user.local_only, enabled: user.enabled, mixed: user.role === 'mixed',
-         role: user.admin || user.role === 'mixed' ? full : user.role,
+         self: user.self, local_only: user.local_only, enabled: user.enabled, mixed: user.role === 'mixed', noGroup: this.inNoGroup(user),
+         role: user.admin || user.role === 'mixed' ? full : this.inNoGroup(user) ? '' : user.role,
          starts: toLocalInput(user.starts_at), ends: toLocalInput(user.ends_at), temporary: !!user.temporary_password,
          person_id: user.person_id, person_trackers: user.person_trackers || 0,
          picture: user.belongs_to ? null : user.picture || null,  // Another login shows its person's picture: not theirs to change.
          belongs: user.belongs_to || '', sharedName: this.sharedName(user.belongs_to), original: user, tab: 'account'}
       : {id: null, name: '', username: '', hadLogin: false, password: randomPassword(), changePassword: true, require: true,
-         admin: false, owner: false, self: false, local_only: false, enabled: true, mixed: false, role: this.defaultRole(),
+         admin: false, owner: false, self: false, local_only: false, enabled: true, mixed: false, noGroup: false, role: this.defaultRole(),
          starts: '', ends: '', person_id: null, picture: null, belongs: '', sharedName: '', original: null, tab: 'account'};
     const draft = this.editingUser;
     const startHours = !user && this.data.roles.find(role => role.id === draft.role)?.default_duration;
@@ -1004,11 +1022,12 @@ class AccessManagerPanel extends HTMLElement {
           el('div', {class: 'fieldlabel'}, 'Role'),
           this.dropdown(draft.role, roles.map(option => ({value: option.id, label: option.name,
             sub: option.default_duration ? `Default access: ${durationText(option.default_duration)}` : null})), value => {
-            draft.role = value; draft.mixed = false;
+            draft.role = value; draft.mixed = false; draft.noGroup = false;
             const hours = roleOf(draft.role)?.default_duration;
             if (hours && !locked) this.applyDuration(draft, hours);
             refresh();
           }, {label: 'Role'}),
+          draft.noGroup ? el('div', {class: 'sub', style: 'margin-top:6px'}, this.labelled(NO_GROUP, 'Pick a role to give them access.')) : null,
           draft.mixed ? el('div', {class: 'sub', style: 'margin-top:6px'}, this.labelled('In several groups now', 'Saving gives them only the role picked here.')) : null)),
         this.toggleRow('Administrator', locked ? 'Can’t be changed for the owner or yourself' : null,
           draft.admin, on => { draft.admin = on; if (on && draft.changePassword) draft.password = ''; refresh(); }, locked,
@@ -1067,7 +1086,7 @@ class AccessManagerPanel extends HTMLElement {
     const changes = [];
     if (draft.admin && !was.admin) changes.push('Becomes an administrator: full access to everything, including settings');
     if (!draft.admin && was.admin) changes.push(`Stops being an administrator; gets ${this.roleName(draft.role)}`);
-    if (!draft.admin && !was.admin && draft.role !== was.role && !(was.role === 'mixed' && draft.mixed))
+    if (!draft.admin && !was.admin && draft.role !== was.role && !(was.role === 'mixed' && draft.mixed) && !(draft.noGroup && !draft.role))
       changes.push(`Role: ${was.role === 'mixed' ? 'several groups' : this.roleName(was.role)} → ${this.roleName(draft.role)}`);
     if (!draft.enabled && was.enabled) changes.push('Can’t sign in any more and is signed out everywhere');
     if (draft.ends && draft.ends !== toLocalInput(was.ends_at) && new Date(draft.ends) <= new Date())
@@ -1084,6 +1103,8 @@ class AccessManagerPanel extends HTMLElement {
   }
 
   async saveUser(draft) {
+    // Saving always sets one group: never give a user in no group HA Default by leaving the role empty.
+    if (!draft.admin && draft.noGroup && !draft.role) { this.say('Pick a role for this user first.', true); this.render(); return; }
     const changes = this.riskyChanges(draft);
     if (changes.length && !await this.ask({title: `Save changes to ${draft.name.trim()}?`,
       text: 'These apply right away:', items: changes, confirm: 'Save'})) return;

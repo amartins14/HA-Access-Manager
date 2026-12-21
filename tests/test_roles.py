@@ -33,6 +33,11 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(roles.new_role_id("System admin", set()), "role-system-admin")
         self.assertEqual(roles.new_role_id("!!!", set()), "role")
 
+    def test_ids_never_collide_with_pseudo_roles(self):
+        self.assertEqual(roles.new_role_id("None", set()), "none-2")
+        self.assertEqual(roles.new_role_id("None", {"none-2"}), "none-3")
+        self.assertEqual(roles.new_role_id("Mixed", set()), "mixed-2")
+
     def test_validation(self):
         self.assertEqual(roles.validate_grants({"a": "read", "b": "none"}, {"a", "b"}, "areas"), {"a": "read"})
         with self.assertRaises(ValueError):

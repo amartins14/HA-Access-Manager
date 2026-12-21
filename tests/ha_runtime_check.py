@@ -1106,6 +1106,63 @@ async def check_admin_toggle(hass, bridge, admin):
     again.stop()
 
 
+async def check_no_group(hass, bridge, settings, entity_id):
+    """A user in no group is listed as "none", reads nothing, and is limited like an unsaved role."""
+    from custom_components.access_manager import diagnostics
+    from custom_components.access_manager.const import DOMAIN
+    from custom_components.access_manager.core_gate import CoreGate
+    from custom_components.access_manager.users import UserManager
+    nobody = await hass.auth.async_create_user("Nobody", group_ids=[])
+    full = await hass.auth.async_create_user("Full", group_ids=[FULL_ACCESS])
+    boss = await hass.auth.async_create_user("Boss", group_ids=["system-admin"])
+    empty = await bridge.save_role(None, "Never saved", {}, {})
+    member = await hass.auth.async_create_user("Member", group_ids=[empty])
+    listed = {user["id"]: user for user in await bridge.users()}
+    assert listed[nobody.id]["role"] == "none" and not listed[nobody.id]["admin"], listed[nobody.id]
+    assert listed[full.id]["role"] == FULL_ACCESS and listed[boss.id]["admin"]
+    assert not nobody.permissions.check_entity(entity_id, "read") and registry_filter.is_restricted(nobody)
+    assert settings.for_user(nobody) == settings.for_user(member) is not None
+    assert settings.popup_access(nobody) == settings.popup_access(member) is not None
+    assert settings.for_user(full) is None and settings.for_user(boss) is None
+    system = await hass.auth.async_create_system_user("Groupless system user")
+    assert not system.groups and settings.for_user(system) is None and system.id not in listed
+    await hass.auth.async_remove_user(system)
+    named_none = await bridge.save_role(None, "None", {}, {})
+    assert named_none == "none-2", named_none
+    await bridge.delete_role(named_none)
+    # A role made before 0.21.5 can have the id "none": its members do have a role.
+    bridge._groups["none"] = type(bridge.role(empty))(id="none", name="None", policy={"entities": {}}, system_generated=False)
+    legacy = await hass.auth.async_create_user("Legacy", group_ids=["none"])
+    gate = CoreGate(hass, settings)
+    async def nothing(call):
+        """Any action HA doesn't check."""
+    hass.services.async_register("shell_command", "no_group", nothing)
+    assert gate.refuses_action(nobody, "shell_command", "no_group", {}), "actions are an allow list for them too"
+    assert not gate.refuses_action(full, "shell_command", "no_group", {})
+    hass.services.async_remove("shell_command", "no_group")
+    manager = UserManager(hass, bridge, settings)
+    await manager.load()
+    hass.data.update({DOMAIN: bridge, f"{DOMAIN}_settings": settings, f"{DOMAIN}_users": manager})
+    try:
+        report = await diagnostics.async_get_config_entry_diagnostics(hass, None)
+    finally:
+        for key in (DOMAIN, f"{DOMAIN}_settings", f"{DOMAIN}_users"):
+            hass.data.pop(key, None)
+    assert report["users"]["no_group"] == 1, report["users"]
+    assert report["users"]["with_role"] == sum(role["members"] for role in report["roles"]), report
+    assert report["roles"][[role["id"] for role in bridge.roles()].index("none")]["members"] == 1, report["roles"]
+    await hass.auth.async_remove_user(legacy)
+    await bridge.delete_role("none")
+    await manager.assign(nobody.id, empty)
+    listed = {user["id"]: user for user in await bridge.users()}
+    assert listed[nobody.id]["role"] == empty, "a role can be assigned"
+    for user in (nobody, full, boss, member):
+        await hass.auth.async_remove_user(user)
+    await bridge.delete_role(empty)
+    await settings.remove(empty)
+    manager.stop()
+
+
 async def check_diagnostics(hass, bridge, admin, settings):
     """Download diagnostics: counts and versions only, no names, ids or entity ids."""
     from custom_components.access_manager import diagnostics
@@ -1795,6 +1852,7 @@ async def main():
             await check_core_gate(hass, bridge, admin, settings, living_room, bedroom)
             await check_admin_toggle(hass, bridge, admin)
             await check_diagnostics(hass, bridge, admin, settings)
+            await check_no_group(hass, bridge, settings, bedroom)
             await check_storage_versions(hass)
             patcher.restore()
             assert send(hass, "persistent_notification/get", guest)[0]["result"] != []
@@ -1802,7 +1860,7 @@ async def main():
             assert (await rest("/api/events", guest)).status == 200, "events route restored"
             await check_uninstall(hass, bridge, admin)  # Last: it removes every role.
             print("HA runtime: auth store, registries, registry-list filtering, pages, Activity, notifications, "
-                  "REST, live edits, admin guard, reload, users (CRUD, access windows, temporary passwords), several users as one person, version warning, device and entity exceptions, new-device notices, role local-only, default role, password migration, action limits, preview, extend, sign-in codes, other integrations, HA's unchecked commands, actions allow list, allowed actions, Administrator switch, diagnostics, storage versions, uninstall passed")
+                  "REST, live edits, admin guard, reload, users (CRUD, access windows, temporary passwords), several users as one person, version warning, device and entity exceptions, new-device notices, role local-only, default role, password migration, action limits, preview, extend, sign-in codes, other integrations, HA's unchecked commands, actions allow list, allowed actions, Administrator switch, diagnostics, users in no group, storage versions, uninstall passed")
         finally:
             await hass.async_stop(force=True)
 
