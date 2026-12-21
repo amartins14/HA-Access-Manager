@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.21.4
+
+Released 2026-12-21.
+
+- **Assist now reports a missing fallback matcher.** If a Home Assistant update changes the part
+  of Assist that guesses at sentences it cannot parse, Access Manager used to skip its filter
+  without saying so, and that guess could use every exposed name for members. It now logs a
+  warning and lists *Assist fallback matching* in the Repairs notice about untested versions.
+
 ## 0.21.3
 
 - **Show only no longer counts `load` and `config` as reads.** A command named just `load` or

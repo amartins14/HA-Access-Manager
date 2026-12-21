@@ -37,6 +37,7 @@ NAMES = "Assist name list"
 MATCHING = "Assist target matching"
 RECOGNITION = "Assist recognition"
 ACTIONS = "Assist actions"
+GAZETTEER = "Assist fallback matching"
 
 
 def as_user(user, call):
@@ -290,11 +291,11 @@ def _install_recognition(hass, patcher, agent_class, names):
 
         setattr(agent_class, method, recognize)
         undo.append(lambda method=method, original=original: setattr(agent_class, method, original))
-    undo.extend(_install_gazetteer(hass, agent_class))
+    undo.extend(_install_gazetteer(hass, patcher, agent_class))
     return undo
 
 
-def _install_gazetteer(hass, agent_class):
+def _install_gazetteer(hass, patcher, agent_class):
     """The agent's fallback for sentences it can't parse reads a snapshot of the
     home (rooms, floors, exposed entities). A member's request reads a snapshot of theirs, and
     the shared one is always built without a member."""
@@ -304,6 +305,9 @@ def _install_gazetteer(hass, agent_class):
     try:
         from homeassistant.components.conversation import gazetteer
     except ImportError:
+        _LOGGER.warning("Access Manager: Assist's fallback matching not found; the fallback "
+                        "matcher with every exposed name may run for members")
+        patcher.missing.append(GAZETTEER)
         return []
     # async_get_matcher since 2026.11, _async_get_matcher before.
     getter = next((name for name in ("async_get_matcher", "_async_get_matcher")
@@ -311,6 +315,9 @@ def _install_gazetteer(hass, agent_class):
     shared_matcher = getattr(gazetteer.GazetteerFallback, getter, None) if getter else None
     if not (callable(fallback) and callable(shared_matcher) and callable(getattr(gazetteer, "async_build_home", None))
             and callable(getattr(gazetteer, "_build_matcher", None))):
+        _LOGGER.warning("Access Manager: Assist's fallback matching not found; the fallback "
+                        "matcher with every exposed name may run for members")
+        patcher.missing.append(GAZETTEER)
         return []
     homes = {}  # user id -> (home, matcher): rebuilt when what they may know changes.
 
