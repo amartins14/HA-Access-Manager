@@ -9,7 +9,6 @@ Access expected to filter but didn't find, since its filtering is then off.
 from homeassistant.auth.const import GROUP_ID_ADMIN
 from homeassistant.const import __version__ as HA_VERSION
 
-from .auth_bridge import NONE
 from .const import DOMAIN, VERSION
 from .roles import FULL_ACCESS, SYSTEM_PREFIX
 
@@ -75,7 +74,7 @@ async def async_get_config_entry_diagnostics(hass, entry):
             "other_ha_groups": sum(n for role_id, n in count.items()
                                    if role_id.startswith(SYSTEM_PREFIX) and role_id not in (FULL_ACCESS, GROUP_ID_ADMIN)),
             "several_groups": count.get("mixed", 0),
-            "no_group": count.get(NONE, 0),
+            "no_group": sum(1 for user in users if not user["admin"] and not user["group_ids"]),
             "with_role": sum(count.get(role_id, 0) for role_id in ids),
             "turned_off": sum(1 for user in users if not user["active"]),
             "local_only": sum(1 for user in users if user["local_only"]),
