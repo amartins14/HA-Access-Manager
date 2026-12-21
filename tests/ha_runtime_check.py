@@ -580,6 +580,8 @@ async def check_schema_defaults(hass, bridge, admin):
     await bridge.delete_role(role_id)
     await settings.remove(role_id)
 
+    await check_role_keeps_omitted(hass, bridge, admin)
+
     before = {u.id for u in await hass.auth.async_get_users()}
     try:
         user_schema({"id": 2, "type": "access_manager/save_user", "name": "No role", "username": "norole"})
@@ -589,6 +591,73 @@ async def check_schema_defaults(hass, bridge, admin):
         raise AssertionError("save_user without role_id must be refused")
     assert {u.id for u in await hass.auth.async_get_users()} == before, "no user is created"
     assert user_schema({"id": 2, "type": "access_manager/save_user", "name": "Ok", "role_id": FULL_ACCESS})["role_id"] == FULL_ACCESS
+
+
+async def check_role_keeps_omitted(hass, bridge, admin):
+    """pages, profile and local_only left out (or pages/profile null) keep the role's stored values,
+    or what a new role starts with; values that are sent are saved as sent."""
+    from custom_components.access_manager.settings import NEW_ROLE_PROFILE
+    settings = hass.data["access_manager_settings"]
+    handler, schema = hass.data["websocket_api"]["access_manager/save_role"]
+
+    async def save(**fields):
+        connection = Connection(admin)
+        connection.async_handle_exception = lambda msg, err: (_ for _ in ()).throw(err)
+        handler(hass, connection, schema({"id": 1, "type": "access_manager/save_role", "name": "Omit",
+                                          "areas": {}, "entities": {}, **fields}))
+        await hass.async_block_till_done(wait_background_tasks=True)
+        (reply,) = connection.sent
+        assert reply["success"], reply
+        return reply["result"]["role_id"]
+
+    def parts(role_id):
+        stored = settings.get(role_id)
+        return stored["pages"], stored["profile"], stored["local_only"]
+
+    new_role = ([], [part for part in PROFILE_PARTS if part in NEW_ROLE_PROFILE], False)
+    nulls = {"pages": None, "profile": None}
+
+    # A catalog with pages in it, so "every page" would show.
+    panels = hass.data.get("frontend_panels")
+    hass.data["frontend_panels"] = {key: SimpleNamespace(
+        require_admin=False, sidebar_title=key.title(), sidebar_icon=None) for key in ("history", "map")}
+    try:
+        assert {page["url_path"] for page in guards.page_catalog(hass)} == {"history", "map"}
+        for omitted in ({}, nulls):
+            role_id = await save(**omitted)
+            assert parts(role_id) == new_role, parts(role_id)
+            await bridge.delete_role(role_id)
+            await settings.remove(role_id)
+
+        role_id = await save(pages=["map"], profile=["page", "theme"], local_only=True)
+        kept = (["map"], ["page", "theme"], True)
+        assert parts(role_id) == kept, parts(role_id)
+        for omitted in ({}, nulls):
+            await save(role_id=role_id, **omitted)
+            assert parts(role_id) == kept, parts(role_id)
+        # Sent values are saved, empty and False included.
+        await save(role_id=role_id, pages=[], profile=[], local_only=False)
+        assert parts(role_id) == ([], [], False), parts(role_id)
+        await save(role_id=role_id)
+        assert parts(role_id) == ([], [], False), parts(role_id)
+        await bridge.delete_role(role_id)
+        await settings.remove(role_id)
+
+        # Never saved in the editor: made by hand (no settings) or converted (grants only).
+        for converted in (False, True):
+            role_id = await bridge.save_role(None, "Omit", {}, {})
+            if converted:
+                await settings.set_grants(role_id, {"areas": {}, "devices": {}, "entities": {}})
+            assert parts(role_id) == new_role, parts(role_id)
+            await save(role_id=role_id)
+            assert parts(role_id) == new_role, parts(role_id)
+            await bridge.delete_role(role_id)
+            await settings.remove(role_id)
+    finally:
+        if panels is None:
+            hass.data.pop("frontend_panels")
+        else:
+            hass.data["frontend_panels"] = panels
 
 
 async def check_default_role(hass, bridge, admin):
