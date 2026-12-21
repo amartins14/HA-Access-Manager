@@ -306,7 +306,7 @@ async def ws_state(hass, connection, msg):
     # Fail-closed: a flag left out is on only if a brand-new role starts with it (settings.NEW_ROLE_FLAGS).
     **{vol.Optional(flag, default=flag in NEW_ROLE_FLAGS): bool for flag in FLAGS},
     vol.Optional("default_duration"): vol.Any(None, int),
-    vol.Optional("local_only", default=False): bool,
+    vol.Optional("local_only"): bool,
     vol.Optional("limits"): vol.Any(None, dict),
     vol.Optional("integrations"): vol.Any(None, [str]),
     vol.Optional("integrations_read"): vol.Any(None, [str]),
@@ -336,19 +336,21 @@ async def ws_save_role(hass, connection, msg):
         policy = hass.data[f"{DOMAIN}_compiler"].policy(grants)
         role_id = await bridge.save_role(msg.get("role_id"), msg["name"], policy=policy)
         await settings.set_grants(role_id, grants)
+        # What the message leaves out stays as it is: the role's stored settings, or for a new or
+        # never-saved role what it starts with (no pages, NEW_ROLE_PROFILE, not local only).
+        stored = settings.get(role_id)
         # Always an explicit list, so pages an integration adds later start off for the role.
-        pages = msg.get("pages")
-        if pages is None:
-            pages = [page["url_path"] for page in guards.page_catalog(hass)]
+        pages = stored["pages"] if msg.get("pages") is None else msg["pages"]
+        profile = stored["profile"] if msg.get("profile") is None else msg["profile"]
         # Other integrations: kept as they are when an older panel (still open) doesn't send them.
-        stored = settings.get(msg["role_id"]) if msg.get("role_id") else {}
-        integrations = msg["integrations"] if "integrations" in msg else stored.get("integrations", [])
-        integrations_read = msg["integrations_read"] if "integrations_read" in msg else stored.get("integrations_read", [])
-        actions = msg["actions"] if "actions" in msg else stored.get("actions", [])
+        integrations = msg["integrations"] if "integrations" in msg else stored["integrations"]
+        integrations_read = msg["integrations_read"] if "integrations_read" in msg else stored["integrations_read"]
+        actions = msg["actions"] if "actions" in msg else stored["actions"]
         await settings.set(
             role_id, pages, msg["notifications"], msg["history_data"], msg["activity_data"],
             assist=msg["assist"], search=msg["search"], edit_dashboard=msg["edit_dashboard"],
-            default_duration=duration, local_only=msg["local_only"], limits=limits, profile=msg.get("profile"),
+            default_duration=duration, local_only=msg.get("local_only", stored["local_only"]),
+            limits=limits, profile=profile,
             integrations=integrations, integrations_read=integrations_read, actions=actions)
         # Members follow the role's "Local network only" right away (and get their own back if it's turned off).
         await hass.data[f"{DOMAIN}_users"].enforce_local_all()

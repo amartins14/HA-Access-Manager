@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.21.8
+
+Released 2026-12-21.
+
+- **Security fix: saving a role no longer opens what the request didn't mention.** If a request to
+  update a role left out its pages, the role got every page; left-out profile page parts were all
+  turned on, and left-out "Local network only" was turned off. All three now stay as they are. A new
+  role, or one never saved in the editor, gets no pages, the usual new-role profile parts and "Local
+  network only" off. The Access panel always sends all three, so nothing changes there.
+
 ## 0.21.7
 
 Released 2026-12-21.
