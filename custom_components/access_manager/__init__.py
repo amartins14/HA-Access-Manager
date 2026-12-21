@@ -251,6 +251,8 @@ def _role_name(hass, role_id):
         return "HA Default"
     if role_id == "mixed":
         return "several groups"
+    if role_id == "none":
+        return "No group"
     try:
         return _bridge(hass).role(role_id).name or role_id
     except ValueError:

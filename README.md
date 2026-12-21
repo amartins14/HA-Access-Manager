@@ -13,7 +13,7 @@
 <p align="center">
   <a href="#install"><img src="https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Install from the Home Assistant Marketplace as a custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant 2026.10 or newer">
-  <img src="https://img.shields.io/badge/version-0.21.0-18BCF2?style=for-the-badge" alt="Version 0.21.0">
+  <img src="https://img.shields.io/badge/version-0.21.2-18BCF2?style=for-the-badge" alt="Version 0.21.2">
   <a href="https://github.com/amartins14/HA-Access-Manager/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"></a>
   <a href="https://ko-fi.com/amdeploy"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
@@ -181,7 +181,9 @@ start with it, and so do non-admin users added in HA's own Settings → People (
 give them HA Default); the role is marked **Default**. Administrators are never changed.
 
 **HA Default** is Home Assistant's built-in level (everything except settings); it's listed
-read-only. Open any other role, or **New role**, which starts with no rooms, devices or pages,
+read-only. A user in no Home Assistant group shows as **No group – no access**: they see nothing
+and are limited like a brand-new role until you assign them one from the notice in the Users tab.
+Open any other role, or **New role**, which starts with no rooms, devices or pages,
 and only the features that can't change Home Assistant: history and activity of their devices,
 Search, and the profile page with Sign out and their own language and browser settings. The editor has five tabs, **Rooms**, **Pages**, **Features**, **Preview**
 and **Settings**, each showing a short count (such as *Pages 3/6*) and a dot when it has unsaved

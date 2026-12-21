@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.21.2
+
+- **Users in no group show as “No group – no access”.** A user who belongs to no group (and isn't an
+  administrator) was listed as *HA Default*, as if they had full access. Home Assistant gives them
+  no entities, so the Users tab now says so, lists them in a notice with an **Assign a role**
+  button, and their editor starts with no role picked instead of HA Default.
+- **They get what a brand-new role gets.** Page, feature, profile, action and integration limits
+  didn't apply to users in no group. They now have no pages, no allowed actions and only the
+  features a new role starts with, until you give them a role. Diagnostics count them separately.
+
 ## 0.21.0
 
 - **Allowed actions per role.** Since 0.20.0, members can't run actions that don't act on a
