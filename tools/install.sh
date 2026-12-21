@@ -20,7 +20,10 @@ case "$version" in 2026.10.*|2026.11.*) ;; *) echo "Unsupported HA $version; ver
 mkdir -p "$backup/staged"
 unzip -q "$archive" -d "$backup/staged"
 (cd "$backup/staged" && sha256sum -c SHA256SUMS)
-[ -f "$backup/staged/custom_components/access_manager/manifest.json" ] || exit 1
+# The integration sits at the zip root; packages up to 0.21.5 kept it under custom_components/.
+content="$backup/staged"
+[ -f "$content/manifest.json" ] || content="$backup/staged/custom_components/access_manager"
+[ -f "$content/manifest.json" ] || exit 1
 had_previous=false
 if [ -e "$target" ]; then
     [ -d "$target" ] && [ ! -L "$target" ] || exit 1
@@ -37,7 +40,7 @@ rollback() {
     echo "Restored previous installation; failed candidate preserved at $backup/failed-install" >&2
 }
 if [ -e "$target" ]; then mv "$target" "$backup/replaced"; fi
-cp -a "$backup/staged/custom_components/access_manager" "$target"
+cp -a "$content" "$target"
 if ! ha core check; then rollback; exit 1; fi
 if ! ha core restart; then rollback; exit 1; fi
 healthy=false
