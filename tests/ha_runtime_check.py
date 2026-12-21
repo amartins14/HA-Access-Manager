@@ -427,7 +427,8 @@ async def check_limits(hass, bridge, admin, living_room_light):
         (reply,) = connection.sent
         assert reply["success"], reply
         return reply["result"]
-    rid = (await run("access_manager/save_role", name="Kids", areas={"living_room": "read"}, entities={}))["role_id"]
+    rid = (await run("access_manager/save_role", name="Kids", areas={"living_room": "read"}, entities={},
+                                    assist=True))["role_id"]
     await run("access_manager/save_role", role_id=rid, name="Kids", areas={"living_room": "read"}, entities={},
               assist=False, limits={"light_max": 50})
     ivo_end = (dt_util.utcnow() + timedelta(hours=5)).isoformat()
@@ -448,6 +449,7 @@ async def check_limits(hass, bridge, admin, living_room_light):
         ("Admin", "Deleted user Ivo", []),
         ("Admin", "Deleted role Kids", []),
     ], entries
+    await check_schema_defaults(hass, bridge, admin)
     for key in ("access_manager", "access_manager_settings", "access_manager_users", "access_manager_compiler",
                 "access_manager_history"):
         hass.data.pop(key)
@@ -540,6 +542,53 @@ async def check_sign_in(hass, bridge, admin):
     hass.data.pop("access_manager_history")
     await hass.auth.async_remove_user(guest)
     await bridge.delete_role(role)
+
+
+async def check_schema_defaults(hass, bridge, admin):
+    """A save_role/save_user message that leaves fields out falls back to fail-closed values, run through
+    the schema HA really registered; the panel always sends every field, so it is unaffected."""
+    import voluptuous as vol
+    from custom_components.access_manager.settings import FLAGS, NEW_ROLE_FLAGS
+    _handler, role_schema = hass.data["websocket_api"]["access_manager/save_role"]
+    _handler, user_schema = hass.data["websocket_api"]["access_manager/save_user"]
+    checked = role_schema({"id": 1, "type": "access_manager/save_role", "name": "Bare", "areas": {}, "entities": {}})
+    assert tuple(sorted(NEW_ROLE_FLAGS)) == ("activity_data", "history_data", "search"), NEW_ROLE_FLAGS
+    for flag in FLAGS:
+        assert checked[flag] is (flag in NEW_ROLE_FLAGS), f"{flag} defaults to {checked[flag]}"
+    for flag in ("notifications", "assist", "edit_dashboard"):
+        assert checked[flag] is False, flag
+    for flag in ("history_data", "activity_data", "search"):
+        assert checked[flag] is True, flag
+    # Sent explicitly, a flag keeps its value.
+    explicit = role_schema({"id": 1, "type": "access_manager/save_role", "name": "Bare", "areas": {}, "entities": {},
+                            **{flag: flag not in NEW_ROLE_FLAGS for flag in FLAGS}})
+    assert all(explicit[flag] is (flag not in NEW_ROLE_FLAGS) for flag in FLAGS)
+
+    # Stored through the real handler, an omitted-flags message makes a role with those flags off.
+    settings = hass.data["access_manager_settings"]
+    connection = Connection(admin)
+    connection.async_handle_exception = lambda msg, err: (_ for _ in ()).throw(err)
+    handler, _schema = hass.data["websocket_api"]["access_manager/save_role"]
+    handler(hass, connection, checked)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    (reply,) = connection.sent
+    assert reply["success"], reply
+    role_id = reply["result"]["role_id"]
+    stored = settings.get(role_id)
+    assert not stored["notifications"] and not stored["assist"] and not stored["edit_dashboard"], stored
+    assert stored["history_data"] and stored["activity_data"] and stored["search"], stored
+    await bridge.delete_role(role_id)
+    await settings.remove(role_id)
+
+    before = {u.id for u in await hass.auth.async_get_users()}
+    try:
+        user_schema({"id": 2, "type": "access_manager/save_user", "name": "No role", "username": "norole"})
+    except vol.Invalid as err:
+        assert "role_id" in str(err), err
+    else:
+        raise AssertionError("save_user without role_id must be refused")
+    assert {u.id for u in await hass.auth.async_get_users()} == before, "no user is created"
+    assert user_schema({"id": 2, "type": "access_manager/save_user", "name": "Ok", "role_id": FULL_ACCESS})["role_id"] == FULL_ACCESS
 
 
 async def check_default_role(hass, bridge, admin):
