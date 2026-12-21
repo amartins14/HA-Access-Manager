@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.21.4
+## 0.21.5
+
+Released 2026-12-21.
 
 - **Users in no group show as “No group – no access”.** A user who belongs to no group (and isn't an
   administrator) was listed as *HA Default*, as if they had full access. Home Assistant gives them
@@ -12,6 +14,15 @@
 - **A role named “None” or “Mixed” is a normal role.** New ones get a different internal id, so
   Access can't mistake their members for users in no group or in several. Existing ones keep
   their id, and their *Local network only* setting is applied like any other role's.
+
+## 0.21.4
+
+Released 2026-12-21.
+
+- **Assist now reports a missing fallback matcher.** If a Home Assistant update changes the part
+  of Assist that guesses at sentences it cannot parse, Access Manager used to skip its filter
+  without saying so, and that guess could use every exposed name for members. It now logs a
+  warning and lists *Assist fallback matching* in the Repairs notice about untested versions.
 
 ## 0.21.3
 

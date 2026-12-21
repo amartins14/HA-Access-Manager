@@ -1130,7 +1130,7 @@ async def check_no_group(hass, bridge, settings, entity_id):
     named_none = await bridge.save_role(None, "None", {}, {})
     assert named_none == "none-2", named_none
     await bridge.delete_role(named_none)
-    # A role made before 0.21.4 can have the id "none": its members do have a role.
+    # A role made before 0.21.5 can have the id "none": its members do have a role.
     bridge._groups["none"] = type(bridge.role(empty))(id="none", name="None", policy={"entities": {}}, system_generated=False)
     legacy = await hass.auth.async_create_user("Legacy", group_ids=["none"])
     gate = CoreGate(hass, settings)

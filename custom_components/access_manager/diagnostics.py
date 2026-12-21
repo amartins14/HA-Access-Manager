@@ -57,7 +57,7 @@ async def async_get_config_entry_diagnostics(hass, entry):
     users = await bridge.users()
     roles = bridge.roles()
     ids = {role["id"]: index for index, role in enumerate(roles, 1)}
-    # Told apart by their groups: a role made before 0.21.4 can have the id "none" or "mixed".
+    # Told apart by their groups: a role made before 0.21.5 can have the id "none" or "mixed".
     groups = [len(user["group_ids"]) for user in users if not user["admin"]]
     count = {}
     for user in users:

@@ -913,7 +913,7 @@ console.log('Panel: "?" help, no browser tooltips or native controls, two-column
   assert.equal(saved?.admin, true);
   assert.equal(saved.role_id, '');
   delete panel.ask;
-  // A role made before 0.21.4 can have the id 'none': its members do have a role.
+  // A role made before 0.21.5 can have the id 'none': its members do have a role.
   const legacy = {id: 'u10', name: 'Legacy', role: 'none', group_ids: ['none'], admin: false};
   assert.equal(panel.inNoGroup(legacy), false);
   assert.equal(panel.inNoGroup({...legacy, group_ids: []}), true);

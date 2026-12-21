@@ -642,7 +642,7 @@ class AccessManagerPanel extends HTMLElement {
     return this.data.roles.find(role => role.id === id)?.name || (id === 'none' ? NO_GROUP : id);
   }
 
-  // In no group at all; a role made before 0.21.4 can have the id 'none' too.
+  // In no group at all; a role made before 0.21.5 can have the id 'none' too.
   inNoGroup(user) {
     return user.role === 'none' && !user.admin && !user.group_ids?.length;
   }

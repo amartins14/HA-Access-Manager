@@ -16,10 +16,12 @@ No network, no live configuration. Needs the conversation agent's requirements (
 home-assistant-intents), as in HA's container image.
 """
 import asyncio
+from contextlib import nullcontext
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -28,12 +30,12 @@ from homeassistant.auth import auth_manager_from_config
 from homeassistant.components import websocket_api
 from homeassistant.components.light import ColorMode, LightEntity
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
-from homeassistant.const import UnitOfTemperature
+from homeassistant.const import UnitOfTemperature, __version__ as HA_VERSION
 from homeassistant.core import Context, CoreState, HomeAssistant
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 
-from custom_components.access_manager import assist_filter, guards
+from custom_components.access_manager import assist_filter, compat, guards
 from custom_components.access_manager.auth_bridge import AuthBridge
 from custom_components.access_manager.grants import RoleCompiler
 from custom_components.access_manager.roles import FULL_ACCESS
@@ -115,6 +117,34 @@ def speech(response):
     return response["speech"]["plain"]["speech"]
 
 
+def check_gazetteer_reports_itself(hass):
+    """Hiding any one thing the gazetteer patch needs makes it report itself."""
+    from homeassistant.components import conversation
+    from homeassistant.components.conversation import default_agent, gazetteer
+    agent, fallback = default_agent.DefaultAgent, gazetteer.GazetteerFallback
+    getters = [name for name in ("async_get_matcher", "_async_get_matcher") if hasattr(fallback, name)]
+
+    def reports(hidden):
+        probe = CommandPatcher(hass)
+        with hidden:
+            assert assist_filter._install_gazetteer(hass, probe, agent) == []
+        assert probe.missing == [assist_filter.GAZETTEER], probe.missing
+        result = compat.check(HA_VERSION, probe.missing)
+        assert not result["ok"] and assist_filter.GAZETTEER in compat.describe(result), result
+
+    reports(mock.patch.object(agent, "_async_gazetteer_fallback", None))
+    reports(mock.patch.multiple(fallback, **dict.fromkeys(getters)))
+    reports(mock.patch.object(gazetteer, "async_build_home", None))
+    reports(mock.patch.object(gazetteer, "_build_matcher", None))
+    # Not importable: the package's attribute has to go too, or the import finds it there.
+    with mock.patch.dict(sys.modules, {gazetteer.__name__: None}):
+        del conversation.gazetteer
+        try:
+            reports(nullcontext())
+        finally:
+            conversation.gazetteer = gazetteer
+
+
 async def main():
     with TemporaryDirectory() as directory:
         hass = HomeAssistant(directory)
@@ -186,9 +216,13 @@ async def main():
 
             patcher = CommandPatcher(hass)
             wrapped = guards.install(patcher, settings)
-            restore_assist = assist_filter.install(patcher)
+            # Assist gets its own patcher: guards also report what this harness doesn't load
+            # (pages, Activity, history), so only Assist's list can be expected to be empty.
+            assist = CommandPatcher(hass)
+            restore_assist = assist_filter.install(assist)
             assert {"conversation/process", "render_template"} <= set(wrapped), wrapped
-            assert not {assist_filter.EXPOSED, assist_filter.NAMES, assist_filter.MATCHING, assist_filter.ACTIONS, assist_filter.RECOGNITION} & set(patcher.missing), patcher.missing
+            assert not assist.missing, assist.missing
+            check_gazetteer_reports_itself(hass)
 
             async def state_after(user, text):
                 response = await ask(hass, user, text)
