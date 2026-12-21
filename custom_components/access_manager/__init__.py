@@ -31,7 +31,7 @@ from .core_gate import CoreGate
 from .history import HistoryLog, describe_belongs, describe_role_change, describe_user_change
 from .limits import clean_limits
 from .sign_in import PATH as SIGN_IN_PATH, OPEN_SECONDS, SignInCodes, SignInView, eligible
-from .settings import PROFILE_PARTS, RoleSettings
+from .settings import FLAGS, NEW_ROLE_FLAGS, PROFILE_PARTS, RoleSettings
 from .ws_patch import CommandPatcher
 from .grants import RoleCompiler, entity_index
 from .roles import FULL_ACCESS, resolve, validate_grants, validate_overrides
@@ -303,11 +303,10 @@ async def ws_state(hass, connection, msg):
     vol.Required("type"): "access_manager/save_role", vol.Optional("role_id"): vol.Any(None, str),
     vol.Required("name"): str, vol.Required("areas"): dict, vol.Required("entities"): dict,
     vol.Optional("devices", default={}): dict,
-    vol.Optional("pages"): vol.Any(None, [str]), vol.Optional("notifications", default=True): bool,
+    vol.Optional("pages"): vol.Any(None, [str]),
     vol.Optional("profile"): vol.Any(None, [vol.In(PROFILE_PARTS)]),
-    vol.Optional("history_data", default=True): bool, vol.Optional("activity_data", default=True): bool,
-    vol.Optional("assist", default=True): bool, vol.Optional("search", default=True): bool,
-    vol.Optional("edit_dashboard", default=True): bool,
+    # Fail-closed: a flag left out is on only if a brand-new role starts with it (settings.NEW_ROLE_FLAGS).
+    **{vol.Optional(flag, default=flag in NEW_ROLE_FLAGS): bool for flag in FLAGS},
     vol.Optional("default_duration"): vol.Any(None, int),
     vol.Optional("local_only", default=False): bool,
     vol.Optional("limits"): vol.Any(None, dict),
@@ -437,7 +436,7 @@ def _users(hass):
     vol.Required("name"): str, vol.Optional("username"): vol.Any(None, str),
     vol.Optional("password"): vol.Any(None, str), vol.Optional("admin", default=False): bool,
     vol.Optional("local_only", default=False): bool, vol.Optional("enabled", default=True): bool,
-    vol.Optional("role_id", default=FULL_ACCESS): str,
+    vol.Required("role_id"): str,  # No silent default: leaving it out must not grant everything.
     vol.Optional("starts_at"): vol.Any(None, str), vol.Optional("ends_at"): vol.Any(None, str),
     vol.Optional("require_change", default=False): bool,
     vol.Optional("belongs_to"): vol.Any(None, str), vol.Optional("shared_name"): vol.Any(None, str),
