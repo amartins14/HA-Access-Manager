@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.21.2
+
+- **Security fix: Show only could let members change things.** It treated any command of an
+  integration as a read if its name merely started with a read word, so a member could run one
+  such as `get_reset` or `list_send`. The whole name after `<integration>/` must now be a listed
+  read: `subscribe`, `get`, `list`, `info`, `status`, `fetch`, `load`, `read`, `view`, `search`,
+  `config`, `get_config`, `get_info`, `get_layout`, `get_settings` or `get_status`. Upgrade if a
+  role has an integration on Show only.
+- **Upgrading:** a read with any other name (`get_items`, say) is now refused for Show only, so
+  part of an integration's display may stop showing for members.
+
 ## 0.21.1
 
 - **Safer defaults for saving roles and users.** If a request to save a role leaves out a
