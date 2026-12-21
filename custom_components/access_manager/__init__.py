@@ -414,8 +414,12 @@ async def ws_set_default_role(hass, connection, msg):
 @websocket_api.async_response
 async def ws_hide_user(hass, connection, msg):
     """Move a user to or from the panel's Hidden list. Display only: their access doesn't change."""
-    await hass.data[f"{DOMAIN}_settings"].set_user_hidden(msg["user_id"], msg["hidden"])
-    connection.send_result(msg["id"], {})
+    try:
+        _bridge(hass)
+        await hass.data[f"{DOMAIN}_settings"].set_user_hidden(msg["user_id"], msg["hidden"])
+        connection.send_result(msg["id"], {})
+    except ValueError as err:
+        _error(connection, msg, err)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "access_manager/my_access"})
