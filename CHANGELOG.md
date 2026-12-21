@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.21.7
+
+Released 2026-12-21.
+
+- **The Marketplace and HACS now install the release zip.** They used to copy the source files of
+  the release tag. They now download `access-manager.zip`, the file the release build makes, which
+  also carries a `SHA256SUMS` you can check by hand. Neither of them checks it for you.
+- **The zip has a new name and layout.** `access-manager.zip` (no version in the name) holds the
+  contents of the `access_manager` folder, without the README. `tools/install.sh` installs it, and
+  still installs the older `access-manager-<version>.zip` if you need to go back.
+- **Installing from the default branch is no longer offered**, since a branch has no release zip.
+- **Older versions:** 0.21.6 and earlier still install from their source. Updating from them and
+  going back to them works, but HACS may fail on a first download of one: download the latest
+  release first, then pick the older version.
+
 ## 0.21.6
 
 Released 2026-12-21.

@@ -1,4 +1,5 @@
-"""tools/install.sh's Home Assistant version gate, run for real with stubbed `ha` and `jq`."""
+"""tools/install.sh run for real, with /config in a temp directory and stubbed `ha` and `jq`:
+the flat access-manager.zip, older prefixed zips, the checksums and the version gate."""
 import hashlib
 import importlib.util
 import os
@@ -28,8 +29,10 @@ def with_tested(value):
 
 @unittest.skipUnless(SH and shutil.which("unzip") and shutil.which("sha256sum"),
                      "needs sh, unzip and sha256sum")
-class InstallVersionGateTests(unittest.TestCase):
-    def install(self, version, compat_source=COMPAT):
+class InstallTests(unittest.TestCase):
+    prefix = ""  # The release zip is flat; OlderZipInstallTests covers the earlier layout.
+
+    def install(self, version, compat_source=COMPAT, expected=None):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         base = Path(temp.name)
@@ -52,9 +55,9 @@ class InstallVersionGateTests(unittest.TestCase):
             (stubs / name).write_bytes(("#!/bin/sh\n" + body).encode())
             (stubs / name).chmod(0o755)
 
-        files = {f"{PACKAGE}/manifest.json": "{}\n"}
+        files = {f"{self.prefix}manifest.json": "{}\n"}
         if compat_source is not None:
-            files[f"{PACKAGE}/compat.py"] = compat_source
+            files[f"{self.prefix}compat.py"] = compat_source
         archive = base / "package.zip"
         sums = ""
         with ZipFile(archive, "w") as package:
@@ -62,19 +65,25 @@ class InstallVersionGateTests(unittest.TestCase):
                 package.writestr(name, text.encode())
                 sums += f"{hashlib.sha256(text.encode()).hexdigest()}  {name}\n"
             package.writestr("SHA256SUMS", sums.encode())
+            if self.prefix:
+                package.writestr("README.md", b"readme")
 
         env = {key: value for key, value in os.environ.items() if key != "ACCESS_MANAGER_HOME"}
         env["PATH"] = str(stubs) + os.pathsep + env["PATH"]
         env["FAKE_HA_VERSION"] = version
         result = subprocess.run(
-            [SH, script.as_posix(), archive.as_posix(), hashlib.sha256(archive.read_bytes()).hexdigest()],
+            [SH, script.as_posix(), archive.as_posix(),
+             expected or hashlib.sha256(archive.read_bytes()).hexdigest()],
             env=env, capture_output=True, text=True, timeout=60)
-        return result, config, calls.read_text().splitlines()
+        return result, config, calls.read_text().splitlines() if calls.exists() else []
 
     def assert_installed(self, version, compat_source=COMPAT):
         result, config, calls = self.install(version, compat_source)
         self.assertEqual(result.returncode, 0, f"{version}: {result.stderr}")
-        self.assertTrue((config / "custom_components/access_manager/manifest.json").is_file())
+        installed = config / "custom_components/access_manager"
+        # Exactly the integration folder's files; only the flat zip's root carries SHA256SUMS into it.
+        names = ["compat.py", "manifest.json"] if self.prefix else ["SHA256SUMS", "compat.py", "manifest.json"]
+        self.assertEqual(sorted(p.name for p in installed.iterdir()), names)
         self.assertIn("core restart", calls)
 
     def assert_refused(self, version, compat_source=COMPAT):
@@ -106,6 +115,14 @@ class InstallVersionGateTests(unittest.TestCase):
                 for line in compat.TESTED:
                     self.assertIn(f"{line}.*", error)
 
+    def test_checksum_mismatch_changes_nothing(self):
+        result, config, calls = self.install(f"{compat.TESTED[0]}.0", expected="0" * 64)
+        self.assertNotEqual(result.returncode, 0)
+        installed = config / "custom_components/access_manager"
+        self.assertEqual([p.name for p in installed.iterdir()], ["old.txt"])
+        self.assertEqual(calls, [])
+        self.assertEqual(list((config / "access_manager_install/backups").iterdir()), [])
+
     def test_unreadable_tested_list_is_refused(self):
         cases = {
             "no compat.py": None,
@@ -116,6 +133,11 @@ class InstallVersionGateTests(unittest.TestCase):
             with self.subTest(name):
                 error = self.assert_refused(f"{compat.TESTED[0]}.0", source)
                 self.assertIn("Cannot read the tested HA versions", error)
+
+
+class OlderZipInstallTests(InstallTests):
+    """Packages up to 0.21.6 keep the integration under custom_components/: rollback still works."""
+    prefix = PACKAGE + "/"
 
 
 if __name__ == "__main__":
