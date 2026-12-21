@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.21.3
+
+- **Show only no longer counts `load` and `config` as reads.** A command named just `load` or
+  `config` after `<integration>/` can change something, so members with that integration on
+  Show only are now refused it. `get_config` and the other listed reads still work, and capital
+  letters in a name no longer matter.
+- **Upgrading:** if part of an integration's display relied on `load` or `config`, it may stop
+  showing for members with Show only.
+
 ## 0.21.2
 
 - **Security fix: Show only could let members change things.** It treated any command of an
