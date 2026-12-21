@@ -43,17 +43,18 @@ from .const import DOMAIN
 _LOGGER = logging.getLogger(__name__)
 NOT_ALLOWED = "Not available for your role"
 # Show only: the action of a command (everything after its integration's name) must be exactly
-# one of these. Anything else is taken to change something and refused. Never match by prefix:
+# one of these, in any letter case: a read verb, or a read verb, "_" and a noun. Anything else is
+# taken to change something and refused. Never match by prefix:
 # `get_reset` or `list_send` would pass. Add a longer name only as a whole entry.
 READ = frozenset({
-    "subscribe", "get", "list", "info", "status", "fetch", "load", "read", "view", "search", "config",
+    "subscribe", "get", "list", "info", "status", "fetch", "read", "view", "search",
     "get_config", "get_info", "get_layout", "get_settings", "get_status"})
 READ_METHODS = frozenset({"GET", "HEAD"})
 
 
 def reads_only(command):
     """Whether a command is classified as a read, e.g. easy_sidebar_pro/subscribe."""
-    return "/" in command and command.split("/", 1)[1] in READ
+    return "/" in command and command.split("/", 1)[1].lower() in READ
 
 
 DISPATCH = "websocket_api ActiveConnection.async_handle"

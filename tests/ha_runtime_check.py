@@ -1130,6 +1130,9 @@ async def check_no_group(hass, bridge, settings, entity_id):
     named_none = await bridge.save_role(None, "None", {}, {})
     assert named_none == "none-2", named_none
     await bridge.delete_role(named_none)
+    # A role made before 0.21.4 can have the id "none": its members do have a role.
+    bridge._groups["none"] = type(bridge.role(empty))(id="none", name="None", policy={"entities": {}}, system_generated=False)
+    legacy = await hass.auth.async_create_user("Legacy", group_ids=["none"])
     gate = CoreGate(hass, settings)
     async def nothing(call):
         """Any action HA doesn't check."""
@@ -1146,6 +1149,10 @@ async def check_no_group(hass, bridge, settings, entity_id):
         for key in (DOMAIN, f"{DOMAIN}_settings", f"{DOMAIN}_users"):
             hass.data.pop(key, None)
     assert report["users"]["no_group"] == 1, report["users"]
+    assert report["users"]["with_role"] == sum(role["members"] for role in report["roles"]), report
+    assert report["roles"][[role["id"] for role in bridge.roles()].index("none")]["members"] == 1, report["roles"]
+    await hass.auth.async_remove_user(legacy)
+    await bridge.delete_role("none")
     await manager.assign(nobody.id, empty)
     listed = {user["id"]: user for user in await bridge.users()}
     assert listed[nobody.id]["role"] == empty, "a role can be assigned"

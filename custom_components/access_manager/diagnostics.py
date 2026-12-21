@@ -57,9 +57,11 @@ async def async_get_config_entry_diagnostics(hass, entry):
     users = await bridge.users()
     roles = bridge.roles()
     ids = {role["id"]: index for index, role in enumerate(roles, 1)}
+    # Told apart by their groups: a role made before 0.21.4 can have the id "none" or "mixed".
+    groups = [len(user["group_ids"]) for user in users if not user["admin"]]
     count = {}
     for user in users:
-        if not user["admin"]:
+        if not user["admin"] and len(user["group_ids"]) == 1:
             count[user["role"]] = count.get(user["role"], 0) + 1
     manager = hass.data[f"{DOMAIN}_users"]
     gate = hass.data.get(f"{DOMAIN}_gate")
@@ -73,8 +75,8 @@ async def async_get_config_entry_diagnostics(hass, entry):
             "ha_default": count.get(FULL_ACCESS, 0),
             "other_ha_groups": sum(n for role_id, n in count.items()
                                    if role_id.startswith(SYSTEM_PREFIX) and role_id not in (FULL_ACCESS, GROUP_ID_ADMIN)),
-            "several_groups": count.get("mixed", 0),
-            "no_group": sum(1 for user in users if not user["admin"] and not user["group_ids"]),
+            "several_groups": sum(1 for number in groups if number > 1),
+            "no_group": groups.count(0),
             "with_role": sum(count.get(role_id, 0) for role_id in ids),
             "turned_off": sum(1 for user in users if not user["active"]),
             "local_only": sum(1 for user in users if user["local_only"]),

@@ -642,13 +642,13 @@ class AccessManagerPanel extends HTMLElement {
     return this.data.roles.find(role => role.id === id)?.name || (id === 'none' ? NO_GROUP : id);
   }
 
-  // In no group at all; a role made before 0.21.3 can have the id 'none' too.
+  // In no group at all; a role made before 0.21.4 can have the id 'none' too.
   inNoGroup(user) {
     return user.role === 'none' && !user.admin && !user.group_ids?.length;
   }
 
   members(roleId) {
-    return this.data.users.filter(user => !user.admin && user.role === roleId);
+    return this.data.users.filter(user => !user.admin && user.role === roleId && !this.inNoGroup(user));
   }
 
   // The rooms in which a role sees anything, counting a Hidden room with a visible device in it.
