@@ -1,25 +1,29 @@
-"""Package only installable integration files, with reproducible content checksums."""
+"""Package the integration as the flat access-manager.zip HACS installs, with content checksums."""
 import hashlib
-import json
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
+ASSET = "access-manager.zip"  # hacs.json's "filename": the release asset HACS downloads
 
 
 def main():
     source = ROOT / "custom_components" / "access_manager"
-    version = json.loads((source / "manifest.json").read_text())["version"]
-    output = ROOT / "build" / f"access-manager-{version}.zip"
+    output = ROOT / "build" / ASSET
     output.parent.mkdir(exist_ok=True)
     checksums = []
-    files = [p for p in source.rglob("*") if p.is_file() and p.suffix in {".py", ".js", ".mjs", ".json", ".png"} and "__pycache__" not in p.parts]
+    # Every file, whatever its type, except Python's caches and hidden files.
+    files = {
+        path.relative_to(source).as_posix(): path
+        for path in source.rglob("*")
+        if path.is_file() and path.suffix != ".pyc" and "__pycache__" not in path.parts
+        and not any(part.startswith(".") for part in path.relative_to(source).parts)
+    }
+    # The integration folder's contents sit at the zip root: HACS extracts them straight into it.
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
-        for path in sorted(files):
-            name = path.relative_to(ROOT).as_posix()
+        for name, path in sorted(files.items()):
             data = path.read_bytes(); checksums.append(f"{hashlib.sha256(data).hexdigest()}  {name}")
             archive.writestr(name, data)
-        archive.writestr("README.md", (ROOT / "README.md").read_bytes())
         archive.writestr("SHA256SUMS", "\n".join(checksums) + "\n")
     print(output)
 

@@ -18,7 +18,10 @@ version=$(ha core info --raw-json | jq -r '.data.version')
 mkdir -p "$backup/staged"
 unzip -q "$archive" -d "$backup/staged"
 (cd "$backup/staged" && sha256sum -c SHA256SUMS)
-[ -f "$backup/staged/custom_components/access_manager/manifest.json" ] || exit 1
+# The integration sits at the zip root; packages up to 0.21.6 kept it under custom_components/.
+content="$backup/staged"
+[ -f "$content/manifest.json" ] || content="$backup/staged/custom_components/access_manager"
+[ -f "$content/manifest.json" ] || exit 1
 refuse() {
     echo "$1" >&2
     rm -rf "$backup/staged"
@@ -27,7 +30,7 @@ refuse() {
 }
 # The auth bridge relies on HA internals; only run on the release lines this package was checked
 # against: TESTED in its compat.py, a one-line tuple of "year.month" strings.
-tested=$(sed -n 's/^TESTED *= *(\([^)]*\)).*/\1/p' "$backup/staged/custom_components/access_manager/compat.py" |
+tested=$(sed -n 's/^TESTED *= *(\([^)]*\)).*/\1/p' "$content/compat.py" |
     grep -oE "[0-9]+\.[0-9]+" || true)
 [ -n "$tested" ] || refuse 'Cannot read the tested HA versions from the package; not installing'
 supported=false
@@ -54,7 +57,7 @@ rollback() {
     echo "Restored previous installation; failed candidate preserved at $backup/failed-install" >&2
 }
 if [ -e "$target" ]; then mv "$target" "$backup/replaced"; fi
-cp -a "$backup/staged/custom_components/access_manager" "$target"
+cp -a "$content" "$target"
 if ! ha core check; then rollback; exit 1; fi
 if ! ha core restart; then rollback; exit 1; fi
 healthy=false
