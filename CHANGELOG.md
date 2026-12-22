@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.21.10
+
+- Fix documentation drift in README and CHANGELOG. Move the 'User pictures' row back into the Files and data table (README.md around lines 448-458). Add node tests/test_popup.mjs to Development. Add settings.py, people.py and notices.py to the source table. Check section order, Contents links, version badge and UI labels against the workspace guideline 'Documentation for Home Assistant (HACS) projects'. Check CHANGELOG.md against that guideline and, if it requires dates, date the 0.21.3 and older entries from their releases. Docs only.
+
 ## 0.21.9
 
 Released 2026-12-21.
