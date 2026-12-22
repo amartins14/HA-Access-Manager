@@ -25,7 +25,7 @@
 
 <p align="center">
   <img src="docs/images/users.jpg" alt="Users tab: access ending soon with +1 day and +1 week, then each person with their login, access dates and role" width="49%">
-  <img src="docs/images/role-devices.jpg" alt="Role editor: the living room reads Control for some of it, because only its TV is usable and the TV remote is hidden" width="49%">
+  <img src="docs/images/role-devices.jpg" alt="Role editor: the living room reads Control for some of it, because its door sensor and TV remote are hidden" width="49%">
 </p>
 
 <sub>Screenshots use made-up sample data and HA's dark theme; the panel follows whatever theme you use.</sub>
@@ -76,12 +76,12 @@ lacks (room and device names, pages, Activity, popups, Assist, search, notificat
 
 <p align="center">
   <img src="docs/images/role-limits.jpg" alt="Role limits: thermostats between 19 and 23 degrees, lights up to 80%, volume up to 40%" width="49%">
-  <img src="docs/images/role-preview.jpg" alt="Role preview: the pages, features, limits and devices members get" width="49%">
+  <img src="docs/images/role-preview.jpg" alt="Role preview: the pages, profile page, features, other integrations, allowed actions, limits and devices members get" width="49%">
 </p>
 
 <p align="center">
   <img src="docs/images/sign-in-qr.jpg" alt="Sign-in QR: a one-time code that expires in 30 seconds" width="49%">
-  <img src="docs/images/history.jpg" alt="History tab: who changed which user or role, and what Access did on its own" width="49%">
+  <img src="docs/images/history.jpg" alt="History tab: who changed which user or role, and users choosing their own password" width="49%">
 </p>
 
 ## Install
@@ -192,7 +192,7 @@ and are limited like a brand-new role until you assign them one from the notice 
 Open any other role, or **New role**, which starts with no rooms, devices or pages,
 and only the features that can't change Home Assistant: history and activity of their devices,
 Search, and the profile page with Sign out and their own language and browser settings. The editor has five tabs, **Rooms**, **Pages**, **Features**, **Preview**
-and **Settings**, each showing a short count (such as *Pages 3/6*) and a dot when it has unsaved
+and **Settings**, each showing a short count (such as *Pages 3/12*) and a dot when it has unsaved
 changes. **Save** in the top bar saves all of them.
 
 - **Rooms and devices** (Rooms): each room is a card with its HA icon and one level button: grey **Hidden**, blue **See**
@@ -213,7 +213,7 @@ changes. **Save** in the top bar saves all of them.
   fills in their *Until*.
 - **Local network only** (Settings): every member can only sign in from home. HA keeps this per
   user, so Access sets it for each member, keeps it on (also if it's turned off in HA's own user
-  settings), shows it as *Set by the role* in the user editor, and gives each person their own
+  settings), shows it as set by the role in the user editor, and gives each person their own
   value back when they leave the role or the setting is turned off.
 - **Sidebar pages** (Pages): which pages and dashboards the role gets, each with its sidebar icon.
   It is an allow list: a page an integration adds later starts off until you turn it on.
@@ -237,7 +237,8 @@ changes. **Save** in the top bar saves all of them.
   anything that still ends past a limit after their action (a brightness step, a script they
   run, Assist) is set back right after. Administrators and automations are never limited.
 - **Preview**: what members get with the role as it is in the editor, unsaved changes included:
-  pages, features, limits, and every device by room with *See* or *Control*. The server works it
+  pages, profile page, features, other integrations, allowed actions, limits, and every device by
+  room with *See* or *Control*. The server works it
   out exactly as saving would.
 - **Duplicate** and **Delete** (Settings): Duplicate starts a new role from the open one, including unsaved changes. Delete works
   once no one has the role.
@@ -451,11 +452,11 @@ off. If HA's auth storage itself changed, setup stops instead, and existing role
 | Room/device/entity levels, pages, features, limits, default duration | `/config/.storage/access_manager.roles` |
 | Access windows; members' own *Local network only* while a role sets it; temporary-password hashes (never the password); who each login belongs to and the shared people | `/config/.storage/access_manager.users` |
 | Change history (latest 300) | `/config/.storage/access_manager.history` |
+| User pictures | On the user's *person*, in HA's image store |
 
 Access's own files carry a version. A release that changes what one holds upgrades it on first
 start (`migrations.py`). A file saved by a newer Access Manager with an incompatible layout stops
 setup with a message rather than being overwritten; roles stay in force meanwhile.
-| User pictures | On the user's *person*, in HA's image store |
 
 Source, in `custom_components/access_manager/`:
 
@@ -463,8 +464,11 @@ Source, in `custom_components/access_manager/`:
 |---|---|
 | `roles.py` | Policy rules and the room/device/entity resolver (pure Python) |
 | `grants.py` | Rebuilds each role's explicit list when devices change |
+| `settings.py` | What HA's policy can't hold: each role's levels, pages, features and limits, and new-role defaults |
+| `notices.py` | Repairs notices when a new device gets access from its room |
 | `auth_bridge.py` | The only module touching HA's auth internals |
 | `users.py`, `access_window.py` | Users through HA's public auth API; access-window rules |
+| `people.py` | Who a login belongs to: HA persons and shared people |
 | `registry_filter.py`, `guards.py`, `ws_patch.py` | Name filtering; pages, Activity, features; command wrapping |
 | `integration_gate.py` | Other (custom) integrations: their commands and REST endpoints per role |
 | `core_gate.py` | HA's own commands that name an entity, device or statistic without checking permissions; actions as an allow list |
@@ -486,8 +490,11 @@ Source, in `custom_components/access_manager/`:
 
 ```sh
 python -m unittest discover -s tests -p 'test_*.py'   # policy, resolver, windows, versions
+python -m compileall -q custom_components             # Python syntax
+find custom_components/access_manager/frontend -name '*.js' -print0 |
+  while IFS= read -r -d '' file; do node --input-type=module --check < "$file" || exit 1; done
 node tests/test_panel.mjs                             # renders the panel without a browser
-node --input-type=module --check < custom_components/access_manager/frontend/panel.js
+node tests/test_popup.mjs                             # members only see what their role keeps
 python tools/package.py                               # build/access-manager.zip, with SHA256SUMS inside
 ```
 
@@ -496,8 +503,11 @@ CI). It checks Access against HA's real auth store, registries and permission en
 rooms are unreadable, a hidden device inside a controlled room stays hidden, new and moved
 devices follow their room after a rebuild, old roles convert with identical access, users and
 access windows work, data survives save and reload, the Administrator switch in HA's own user
-settings doesn't drop a role, diagnostics name nobody, and removing Access leaves nobody stuck. Changes in each release are listed in
-[CHANGELOG.md](CHANGELOG.md).
+settings doesn't drop a role, diagnostics name nobody, and removing Access leaves nobody stuck.
+`tests/ha_assist_check.py` runs the same way and checks a member's Assist and templates. CI runs
+both on each tested Home Assistant release.
+
+Changes in each release are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Support
 
