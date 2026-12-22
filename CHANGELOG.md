@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.21.10
+
+- Fix documentation drift in README and CHANGELOG. Move the 'User pictures' row back into the Files and data table (README.md around lines 448-458). Add node tests/test_popup.mjs to Development. Add settings.py, people.py and notices.py to the source table. Check section order, Contents links, version badge and UI labels against the workspace guideline 'Documentation for Home Assistant (HACS) projects'. Check CHANGELOG.md against that guideline and, if it requires dates, date the 0.21.3 and older entries from their releases. Docs only.
+
 ## 0.21.9
 
 Released 2026-12-21.
@@ -68,6 +72,8 @@ Released 2026-12-21.
 
 ## 0.21.3
 
+Released 2026-12-21.
+
 - **Show only no longer counts `load` and `config` as reads.** A command named just `load` or
   `config` after `<integration>/` can change something, so members with that integration on
   Show only are now refused it. `get_config` and the other listed reads still work, and capital
@@ -76,6 +82,8 @@ Released 2026-12-21.
   showing for members with Show only.
 
 ## 0.21.2
+
+Released 2026-12-21.
 
 - **Security fix: Show only could let members change things.** It treated any command of an
   integration as a read if its name merely started with a read word, so a member could run one
@@ -88,6 +96,8 @@ Released 2026-12-21.
 
 ## 0.21.1
 
+Released 2026-12-21.
+
 - **Safer defaults for saving roles and users.** If a request to save a role leaves out a
   setting, it now falls back to *off* rather than on: notifications, Assist and editing
   dashboards are off, and the other three (history, Activity, search) follow what a brand-new
@@ -95,6 +105,8 @@ Released 2026-12-21.
   full access. The Access panel always sends everything, so nothing changes there.
 
 ## 0.21.0
+
+Released 2026-12-17.
 
 - **Allowed actions per role.** Since 0.20.0, members can't run actions that don't act on a
   device, such as a notification or a shell command. A role can now allow some by name under
@@ -107,6 +119,8 @@ Released 2026-12-21.
   diagnostics show the allowed actions.
 
 ## 0.20.0
+
+Released 2026-12-17.
 
 - **Actions are an allow list for members.** Home Assistant only checks permissions in entity
   actions (a light, a lock, a to-do list) and in admin-only ones. Any member could call every
@@ -123,6 +137,8 @@ Released 2026-12-21.
   action in a script and give the role Control of the script, or turn the integration On.
 
 ## 0.19.1
+
+Released 2026-12-17.
 
 Security fixes, from a review of the whole codebase. Upgrade if you have members.
 
@@ -142,6 +158,8 @@ Security fixes, from a review of the whole codebase. Upgrade if you have members
   (`script.<name>`) needs Control of the script, like `script.turn_on`.
 
 ## 0.19.0
+
+Released 2026-12-17.
 
 - **Remove Access Manager cleanly.** Home Assistant has no screen for roles, so removing the
   integration left everyone in a role limited, with no way to change it. **Roles → Remove Access
@@ -165,6 +183,8 @@ Security fixes, from a review of the whole codebase. Upgrade if you have members
 
 ## 0.18.0
 
+Released 2026-12-10.
+
 - **Several logins, one person.** Home Assistant links a person to only one user, so someone with
   a second login (a wall tablet signed in as its own user) showed up twice in presence cards.
   In a user's Account tab, **Belongs to** now makes a login another account of an existing
@@ -177,6 +197,8 @@ Security fixes, from a review of the whole codebase. Upgrade if you have members
 
 ## 0.17.1
 
+Released 2026-12-10.
+
 - **Show only, for other integrations.** In 0.17.0 an integration was either off or fully on for
   a role, so members lost the Easy Sidebar Pro layout an admin set for everyone unless they also
   got its editor. Each integration is now **Off**, **Show only** or **On**. Show only lets members
@@ -186,6 +208,8 @@ Security fixes, from a review of the whole codebase. Upgrade if you have members
   integration is fully on for the role.
 
 ## 0.17.0
+
+Released 2026-12-10.
 
 - **Other integrations are an allow list.** Integrations you install yourself (from HACS, say)
   can add commands, REST endpoints and buttons for every user: Easy Sidebar Pro's edit pencil
@@ -204,6 +228,8 @@ Security fixes, from a review of the whole codebase. Upgrade if you have members
 
 ## 0.16.0
 
+Released 2026-12-06.
+
 - **Know when a device gets access on its own.** When a device joins a room (added to Home
   Assistant or moved there) and a role's **New devices** level for that room is See or Control,
   Access raises an item in **Settings → System → Repairs**: the device, the room, and which roles
@@ -213,6 +239,8 @@ Security fixes, from a review of the whole codebase. Upgrade if you have members
   set yourself, and rooms whose New devices level is Hidden, raise nothing.
 
 ## 0.15.5
+
+Released 2026-12-05.
 
 - **Assist no longer names devices outside a member's role.** Asked about one ("turn on the
   bedroom light", "what is the garage temperature"), it answered "Bedroom light is not exposed",
@@ -227,6 +255,8 @@ Security fixes, from a review of the whole codebase. Upgrade if you have members
 
 ## 0.15.4
 
+Released 2026-12-05, as part of 0.15.5.
+
 - **Every filtered surface is an allow list.** The profile page became one in 0.15.1; the rest
   still hid only what Access knew about, so anything new showed. Now, for members:
   - the dashboard header (and its ⋮ menu) shows only Search, Assist and the editing tools the
@@ -240,12 +270,16 @@ Security fixes, from a review of the whole codebase. Upgrade if you have members
 
 ## 0.15.3
 
+Released 2026-12-04.
+
 - **No empty headings on the Overview.** HA's own Overview puts a "Summaries" heading over
   cards only admins see (Repairs, Updates), so members got the heading with nothing under it.
   A dashboard section left with only its heading is now hidden for members, and shows again as
   soon as anything under it does.
 
 ## 0.15.2
+
+Released 2026-12-04.
 
 - **Greetings render for members.** Templates stay refused for users with a role, since they
   can read every device, except those that only use what the card sends: their name (`user`)
@@ -254,12 +288,16 @@ Security fixes, from a review of the whole codebase. Upgrade if you have members
 
 ## 0.15.1
 
+Released 2026-12-04.
+
 - **The profile page is a real allow list.** Cards and rows that another integration or card
   adds to a member's profile page later (a sidebar organiser's section, for one) showed up,
   because Access only hid what was there when the page drew. Now anything Access doesn't keep
   is hidden by a style from the moment it appears.
 
 ## 0.15.0
+
+Released 2026-12-04.
 
 - **Assist knows only the member's own devices.** Home Assistant exposes entities to Assist for
   everyone, so a member could ask Assist about devices outside their role. Now, while Assist
@@ -269,11 +307,15 @@ Security fixes, from a review of the whole codebase. Upgrade if you have members
 
 ## 0.14.4
 
+Released 2026-12-03.
+
 - **Tested on Home Assistant 2026.12.** Its Python, websocket and frontend changes leave Access
   untouched: every command and route it filters is still there, and the profile page's rows,
   cards and sub-pages are the same. The "newer than tested" warning no longer shows on 2026.12.
 
 ## 0.14.3
+
+Released 2026-11-30.
 
 - **Tabs in Home Assistant's header**, as on HA's dashboards: Users, Roles and History, and the
   editor's tabs, sit in the top bar on phones and wide screens. The bottom bar from 0.14.2 is gone.
@@ -284,6 +326,8 @@ Security fixes, from a review of the whole codebase. Upgrade if you have members
 
 ## 0.14.2
 
+Released 2026-11-30.
+
 - **One top bar on phones.** The tabs (Users, Roles, History, and the editor's tabs) were a
   second bar under Home Assistant's header. On phones they are now HA's bottom tab bar, with an
   icon and the name, as on HA's own tabbed pages; a dot still marks a tab with changes. Wide
@@ -292,6 +336,8 @@ Security fixes, from a review of the whole codebase. Upgrade if you have members
 
 ## 0.14.1
 
+Released 2026-11-30.
+
 - **New roles start safe.** No rooms, devices or pages, as before, and now only the features
   that can't change Home Assistant: history and activity of their devices, Search, and the
   profile page with Sign out, Language, Time zone and formats, and Browser and app settings.
@@ -299,6 +345,8 @@ Security fixes, from a review of the whole codebase. Upgrade if you have members
   password, two-step verification, signed-in devices and tokens start off.
 
 ## 0.14.0
+
+Released 2026-11-30.
 
 - **Profile page per role.** The Pages tab now lists the *Profile page* (the button with their
   name at the bottom of the sidebar) with the other pages, and the Features tab has a *Profile
@@ -316,6 +364,8 @@ Security fixes, from a review of the whole codebase. Upgrade if you have members
 
 ## 0.13.0
 
+Released 2026-11-29.
+
 - The panel is built from Home Assistant's own elements: its header and tabs, cards, buttons,
   switches, checkboxes, text and number fields, dropdowns, dialogs, tooltips and icons. Your
   theme and other customisations now apply to Access exactly as they do to the rest of Home
@@ -330,10 +380,14 @@ Security fixes, from a review of the whole codebase. Upgrade if you have members
 
 ## 0.12.1
 
+Released 2026-11-29.
+
 - The **?** icons line up with their labels and the **?** sits centred in its circle: it is now
   Home Assistant's own help icon, the same in all four apps.
 
 ## 0.12.0
+
+Released 2026-11-29.
 
 - Wider screens use two columns: People next to Administrators and Access ending soon, rooms in
   a grid, pages in two columns, Features next to Limits, the preview's summary next to its
@@ -346,6 +400,8 @@ Security fixes, from a review of the whole codebase. Upgrade if you have members
 
 ## 0.11.6
 
+Released 2026-11-28.
+
 - A room's, device's or floor's button is solid only when everything below it has that level;
   otherwise it's dashed, marked *some*. Entities are always solid.
 - **Same as room** and **Same as device** are gone from the menus, along with the *room* and
@@ -357,6 +413,8 @@ Security fixes, from a review of the whole codebase. Upgrade if you have members
 - Floor headings fit on phones; new Roles and role editor screenshots.
 
 ## 0.11.5
+
+Released 2026-11-28.
 
 - Rooms and devices show what's inside them: when their devices or entities differ, the button
   shows the highest level inside, dashed and marked *some* (a hidden room with a usable TV reads
@@ -371,11 +429,15 @@ Security fixes, from a review of the whole codebase. Upgrade if you have members
 
 ## 0.11.4
 
+Released 2026-11-28.
+
 - The Users list fits on phones: each person stays on one row, and *Access ending soon* keeps
   +1 day and +1 week beside the name.
 - New screenshots of the current panel, including limits, preview, the sign-in QR and History.
 
 ## 0.11.3
+
+Released 2026-11-28.
 
 - Restricted users can no longer list Home Assistant's event types through `GET /api/events`.
 - First public release: MIT license, security policy, releases built by CI, HACS and hassfest
